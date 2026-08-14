@@ -124,6 +124,7 @@ class JwMergeEngine {
 
       out = sqlite3.open(outDbPath);
       out.execute('PRAGMA foreign_keys = OFF;'); // remapping handles FKs
+      _normalizeDestinationSchema(out);
       ctx = _MergeContext(out, outDir, report);
       ctx.loadBaseIndexes();
 
@@ -283,6 +284,22 @@ class JwMergeEngine {
       .select('PRAGMA table_info($table);')
       .map((row) => row['name'] as String)
       .toSet();
+
+  /// The base backup's database is copied verbatim to become the
+  /// destination, so if the base happens to be an older export (e.g. a
+  /// pre-2021 backup where `Note` predates the `Created` column), the
+  /// destination inherits that gap. The merge INSERTs below always target a
+  /// fixed, current column list, so bring the destination's schema up to
+  /// date first — otherwise inserting rows from a newer source into an
+  /// old-schema destination fails outright ("table Note has no column named
+  /// Created"), even though the read side already tolerates missing columns
+  /// on the *source* via `hasCreated` below.
+  static void _normalizeDestinationSchema(Database out) {
+    final noteCols = _columnNames(out, 'Note');
+    if (noteCols.isNotEmpty && !noteCols.contains('Created')) {
+      out.execute('ALTER TABLE Note ADD COLUMN Created TEXT;');
+    }
+  }
 
   // ---------------------------------------------------------------------
   // Per-source merge
