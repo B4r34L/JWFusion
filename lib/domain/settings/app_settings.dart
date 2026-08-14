@@ -18,6 +18,8 @@ class AppSettings extends ChangeNotifier {
   static const _keyAskUserOnConflict = 'askUserOnConflict';
   static const _keyDeviceName = 'deviceName';
   static const _keyThemeMode = 'themeMode';
+  static const _keyHasSeenWalkthrough = 'hasSeenWalkthrough';
+  static const _keyHasShownRatePrompt = 'hasShownRatePrompt';
 
   /// When true, a future UI version will pause and ask the user how to
   /// resolve each conflicting record. The engine currently resolves all
@@ -29,6 +31,16 @@ class AppSettings extends ChangeNotifier {
 
   /// System (follow the phone/PC setting), or a manual override.
   ThemeMode themeMode = ThemeMode.system;
+
+  /// True once the user has completed (or skipped) the first-open
+  /// walkthrough. Controls whether `main.dart` shows it or goes straight to
+  /// the dashboard - does not affect replaying it from Settings.
+  bool hasSeenWalkthrough = false;
+
+  /// True once the "rate JW Fusion" prompt has been shown - it's a one-time
+  /// nudge after the first successful merge, never repeated, regardless of
+  /// whether the user rated, dismissed, or ignored it.
+  bool hasShownRatePrompt = false;
 
   bool _loaded = false;
   SharedPreferences? _prefs;
@@ -42,6 +54,8 @@ class AppSettings extends ChangeNotifier {
     askUserOnConflict = prefs.getBool(_keyAskUserOnConflict) ?? false;
     deviceName = prefs.getString(_keyDeviceName) ?? 'JW Fusion';
     themeMode = _themeModeFromString(prefs.getString(_keyThemeMode));
+    hasSeenWalkthrough = prefs.getBool(_keyHasSeenWalkthrough) ?? false;
+    hasShownRatePrompt = prefs.getBool(_keyHasShownRatePrompt) ?? false;
     _loaded = true;
   }
 
@@ -53,6 +67,28 @@ class AppSettings extends ChangeNotifier {
     await prefs.setBool(_keyAskUserOnConflict, askUserOnConflict);
     await prefs.setString(_keyDeviceName, deviceName);
     await prefs.setString(_keyThemeMode, _themeModeToString(themeMode));
+    await prefs.setBool(_keyHasSeenWalkthrough, hasSeenWalkthrough);
+    await prefs.setBool(_keyHasShownRatePrompt, hasShownRatePrompt);
+  }
+
+  /// Marks the rate-app prompt as shown and persists it immediately - called
+  /// the moment the dialog is displayed (not just on a button press), so it
+  /// can never show twice even if the app is closed mid-dialog.
+  Future<void> markRatePromptShown() async {
+    if (hasShownRatePrompt) return;
+    hasShownRatePrompt = true;
+    await save();
+  }
+
+  /// Marks the walkthrough as seen, notifies listeners (so `main.dart`'s
+  /// reactive `home:` switches to the dashboard immediately, with no manual
+  /// navigation needed), and persists it. Called when the user finishes or
+  /// skips it on first launch.
+  Future<void> markWalkthroughSeen() async {
+    if (hasSeenWalkthrough) return;
+    hasSeenWalkthrough = true;
+    notifyListeners();
+    await save();
   }
 
   /// Sets and persists the theme mode, notifying listeners (i.e. rebuilding
