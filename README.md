@@ -110,20 +110,12 @@ backup files are never modified.
 - [x] `VACUUM` only runs when the merge actually removed/changed enough data
       to be worth the full database rewrite
 - [x] App follows the OS light/dark setting instead of always rendering light
-<<<<<<< HEAD
-- [ ] Drag-and-drop: drop `.jwlibrary` files anywhere on the idle screen
+- [x] Drag-and-drop: drop `.jwlibrary` files anywhere on the idle screen
 - [x] Cancel button while a merge is processing (stops and discards, original
       backups untouched either way)
 - [x] Settings screen exposing the `askUserOnConflict` toggle (now persisted
       across restarts)
-- [ ] Success screen shows a friendly per-category breakdown (Notes,
-=======
-- [x] Drag-and-drop: drop `.jwlibrary` files anywhere on the idle screen
-- [x] Cancel button while a merge is processing (stops and discards, original
-      backups untouched either way)
-- [x] Settings screen exposing the `askUserOnConflict` toggle
 - [x] Success screen shows a friendly per-category breakdown (Notes,
->>>>>>> c7791d6cf629c92cb25443109af22361a118978e
       Highlights, Bookmarks, Tags, Playlists) instead of one combined total
 
 ### Play Store release checklist
@@ -136,4 +128,14 @@ backup files are never modified.
 - [ ] Build and upload an `.aab`, not the `.apk` (`flutter build appbundle`)
 - [ ] Privacy policy URL + Data Safety form (app makes no network calls /
       collects no data, so this should be a quick "no data collected" answer)
-- [ ] Store listing: screenshots, feature graphic, description
+- [ ] Store listing: screenshots, feature graphic, description (include the
+      "not affiliated with Watch Tower Bible and Tract Society" disclaimer
+      from the Legal section below in the listing description too)
+
+## Legal
+
+JW Fusion is an independent, unofficial tool. "JW Library" and associated
+marks are the property of Watch Tower Bible and Tract Society of
+Pennsylvania. JW Fusion is not produced, affiliated with, or endorsed by
+that organization. All merging happens locally on the user's own device;
+no backup data is uploaded or transmitted anywhere.
