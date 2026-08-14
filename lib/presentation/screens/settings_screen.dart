@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/settings/app_settings.dart';
+import 'walkthrough_screen.dart';
 
 /// Simple settings screen. Exposes the app's user-facing preferences:
 /// conflict-resolution behavior (future feature, saved for later) and the
@@ -48,17 +49,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (mode) => _setTheme(mode),
           ),
           const Divider(height: 32),
+          // Disabled, not removed: QA correctly flagged that this could be
+          // switched on even though it does nothing yet (merges always use
+          // "most recently changed" regardless). Keeping it visible-but-
+          // disabled previews the feature without implying it's live.
+          // AppSettings.askUserOnConflict itself is untouched - it still
+          // exists for when this ships for real.
           SwitchListTile(
             title: const Text('Ask me before resolving conflicts'),
             subtitle: const Text(
-              'Saved for a future update. For now, merges always keep '
+              'Coming in a future update. For now, merges always keep '
               'whichever record was changed most recently.',
             ),
             value: _settings.askUserOnConflict,
-            onChanged: (value) {
-              setState(() => _settings.askUserOnConflict = value);
-              _settings.save();
-            },
+            onChanged: null,
+          ),
+          const Divider(height: 32),
+          ListTile(
+            leading: Icon(Icons.replay_outlined,
+                color: Theme.of(context).colorScheme.primary),
+            title: const Text('Show the tutorial again'),
+            subtitle: const Text('The 3-screen intro from first launch.'),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => WalkthroughScreen(
+                  onDone: () => Navigator.of(context).pop(),
+                ),
+              ),
+            ),
+          ),
+          const Divider(height: 32),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+            child: Text(
+              'JW Fusion is an independent, unofficial tool and is not '
+              'affiliated with or endorsed by the Watch Tower Bible and '
+              'Tract Society of Pennsylvania. "JW Library" is their '
+              'trademark. All merging happens locally on this device - '
+              'nothing is uploaded.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+            ),
           ),
         ],
       ),
