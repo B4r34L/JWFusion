@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Adaptive icon background - matches the app's brand color (colorSchemeSeed in main.dart) -->
+    <!-- Unused - the adaptive icon background is now the gradient image at
+         mipmap-*/ic_launcher_background.png, not a flat color. Left here
+         only because this sandbox can't delete files on this OneDrive-
+         mounted path; safe to delete this file yourself. -->
     <color name="ic_launcher_background">#4A6DA7</color>
 </resources>

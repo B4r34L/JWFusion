@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'domain/settings/app_settings.dart';
 import 'presentation/screens/dashboard_screen.dart';
+import 'presentation/screens/walkthrough_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -33,7 +34,15 @@ class JwFusionApp extends StatelessWidget {
             visualDensity: VisualDensity.comfortable,
           ),
           themeMode: AppSettings.instance.themeMode,
-          home: const DashboardScreen(),
+          // Reactive, not imperative: flipping hasSeenWalkthrough calls
+          // notifyListeners(), which reruns this builder and swaps `home`
+          // to the dashboard on its own. No Navigator call needed here -
+          // that was the bug (see markWalkthroughSeen's doc comment).
+          home: AppSettings.instance.hasSeenWalkthrough
+              ? const DashboardScreen()
+              : WalkthroughScreen(
+                  onDone: () => AppSettings.instance.markWalkthroughSeen(),
+                ),
         );
       },
     );
