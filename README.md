@@ -6,6 +6,8 @@ merge them without losing data, export one unified backup.
 Targets: **Windows Desktop** and **Android** now; iOS/macOS later (the engine
 is pure Dart and already platform-agnostic).
 
+📲 **Available on Google Play:** https://play.google.com/store/apps/details?id=com.b4r34l.jwfusion
+
 ## Project layout (Clean Architecture)
 
 ```
@@ -121,16 +123,16 @@ backup files are never modified.
 ### Play Store release checklist
 
 - [x] Real applicationId (`com.b4r34l.jwfusion`, was `com.example.jw_fusion`)
-- [ ] Generate upload keystore + `android/key.properties` (see comment atop
-      `android/app/build.gradle.kts`) - release currently falls back to debug
-      signing, which Play Console will reject
-- [ ] Replace the default Flutter launcher icon with real app branding
-- [ ] Build and upload an `.aab`, not the `.apk` (`flutter build appbundle`)
-- [ ] Privacy policy URL + Data Safety form (app makes no network calls /
-      collects no data, so this should be a quick "no data collected" answer)
-- [ ] Store listing: screenshots, feature graphic, description (include the
+- [x] Generate upload keystore + `android/key.properties`
+- [x] Replace the default Flutter launcher icon with real app branding
+- [x] Build and upload an `.aab`, not the `.apk` (`flutter build appbundle`)
+- [x] Privacy policy URL + Data Safety form (app makes no network calls /
+      collects no data)
+- [x] Store listing: screenshots, feature graphic, description (includes the
       "not affiliated with Watch Tower Bible and Tract Society" disclaimer
-      from the Legal section below in the listing description too)
+      from the Legal section below)
+
+Live on Google Play since Nov 2026: https://play.google.com/store/apps/details?id=com.b4r34l.jwfusion
 
 ## Legal
 
