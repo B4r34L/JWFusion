@@ -7,10 +7,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jw_fusion/domain/settings/app_settings.dart';
 import 'package:jw_fusion/main.dart';
 
 void main() {
-  testWidgets('Dashboard boots into the idle state', (WidgetTester tester) async {
+  testWidgets('Dashboard boots into the idle state',
+      (WidgetTester tester) async {
+    // First launch shows the walkthrough; this test is about the
+    // dashboard, so mark the walkthrough as already seen.
+    AppSettings.instance.hasSeenWalkthrough = true;
+    addTearDown(() => AppSettings.instance.hasSeenWalkthrough = false);
+
     await tester.pumpWidget(const JwFusionApp());
 
     // The app bar title and the idle screen headline both read "JW Fusion".
