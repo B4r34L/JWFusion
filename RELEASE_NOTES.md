@@ -4,6 +4,15 @@ Play Console release notes, kept here so there's a history outside the
 console itself. Newest first. Keep each entry under ~500 characters (Play's
 per-language limit on the release notes field).
 
+## 0.4.0+8 — Pending release (build 8)
+
+A big reliability update:
+• Fixed saving: merged files no longer get a doubled ".zip" in the name
+• Photos referenced by your notes are recovered from your other backups if one copy is missing them
+• Clearer messages when a backup can't be read, and when it's from a newer JW Library version than this app supports yet
+• Explore Notes fixes and faster, safer merging under the hood
+Still 100% offline — nothing leaves your device.
+
 ## 0.3.0+7 — Production (build 7)
 
 Added a one-time "enjoying JW Fusion?" prompt after your first successful
