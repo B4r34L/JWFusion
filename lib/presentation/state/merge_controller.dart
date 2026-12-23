@@ -46,6 +46,11 @@ class MergeController extends ChangeNotifier {
 
   bool get canCancel => phase == MergePhase.processing;
 
+  /// Audit H5: a merge that failed its integrity check must not be
+  /// saveable as if it were a good backup.
+  bool get canSaveResult =>
+      _mergedTempPath != null && (report?.integrityOk ?? false);
+
   Future<void> addFiles() async {
     final picked = await _io.pickBackupFiles();
     await _addPaths(picked);
@@ -58,7 +63,7 @@ class MergeController extends ChangeNotifier {
     final valid = <String>[];
     var rejected = 0;
     for (final path in paths) {
-      if (path.toLowerCase().endsWith('.jwlibrary')) {
+      if (isAcceptedBackupPath(path)) {
         valid.add(path);
       } else {
         rejected++;
@@ -271,6 +276,10 @@ class MergeController extends ChangeNotifier {
   }
 
   Future<void> saveResult() async {
+    if (report != null && !report!.integrityOk) {
+      // Audit H5 gate (dashboard also hides the save button).
+      return;
+    }
     final tempPath = _mergedTempPath;
     if (tempPath == null || !File(tempPath).existsSync()) {
       _fail('The merged file is no longer available. Please merge again.');

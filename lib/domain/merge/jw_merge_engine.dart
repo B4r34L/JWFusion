@@ -124,7 +124,16 @@ class JwMergeEngine {
 
       out = sqlite3.open(outDbPath);
       out.execute('PRAGMA foreign_keys = OFF;'); // remapping handles FKs
+      // Audit H3: the base DB is copied verbatim, so a crafted backup
+      // could ship triggers/views that fire during the merge and persist
+      // in the output. Strip unrecognized ones before any merge statement
+      // runs, keeping JW Library's own LastModified bookkeeping triggers
+      // (real backups carry ~23 of them on the content tables).
+      _stripUntrustedSchemaObjects(out, report);
       _normalizeDestinationSchema(out);
+      // Audit H2 (base side): media paths already in the base must not
+      // point outside the archive either.
+      _sanitizeBaseMediaPaths(out, report);
       ctx = _MergeContext(out, outDir, report);
       ctx.loadBaseIndexes();
 
@@ -160,6 +169,12 @@ class JwMergeEngine {
             'source backups.');
       }
 
+      // ---- 4b. Reconcile referenced media files. A base backup can
+      // reference a media file its own archive is missing (seen in a real
+      // merged backup); if another source has the file, copy it in so the
+      // output is not left with a dangling reference. ----
+      _reconcileReferencedMedia(ctx, others);
+
       // ---- 5. Finalise the database. ----
       _progress(0.85, 'Finalising database');
       final nowIso = _isoNow();
@@ -191,6 +206,14 @@ class JwMergeEngine {
       report.integrityOk = fkIssues.isEmpty &&
           integrity.length == 1 &&
           integrity.first.values.first == 'ok';
+      if (!report.integrityOk) {
+        // Audit H5: surfaced as a hard gate in the UI/CLI, not just a
+        // warning - a merged file that fails integrity must not be
+        // presented as a successful, saveable backup.
+        report.warnings.add(
+            'Database integrity check FAILED; the merged file should '
+            'not be used.');
+      }
       ctx.disposeStatements();
       // VACUUM rewrites the entire file, which is only worth the cost when a
       // meaningful number of rows actually changed - a merge of two backups
@@ -294,6 +317,106 @@ class JwMergeEngine {
   /// old-schema destination fails outright ("table Note has no column named
   /// Created"), even though the read side already tolerates missing columns
   /// on the *source* via `hasCreated` below.
+  /// Audit H3: drops views and unrecognized triggers inherited from the
+  /// base backup. Real JW Library backups (verified against schema
+  /// 13/14/16 exports) carry ~23 of JW Library's own triggers: bookkeeping
+  /// triggers ON the content tables (Note, UserMark, Tag, ...) whose only
+  /// action is stamping LastModified, plus two RAISE guards protecting
+  /// the LastModified table itself. Those exact shapes are kept — the
+  /// output needs them to keep LastModified current inside JW Library.
+  /// Anything else could alter rows during the merge or ship in the
+  /// output and fire later, so it is dropped.
+  static void _stripUntrustedSchemaObjects(
+      Database out, MergeReport report) {
+    final objects = out.select(
+        'SELECT type, name, tbl_name, sql FROM sqlite_master '
+        "WHERE type IN ('trigger', 'view');");
+    var dropped = 0;
+    for (final row in objects) {
+      final type = row['type'] as String;
+      final name = row['name'] as String;
+      if (type == 'trigger' &&
+          _isJwLibraryTrigger(
+              row['tbl_name'] as String? ?? '', row['sql'] as String? ?? '')) {
+        continue;
+      }
+      final quoted = '"${name.replaceAll('"', '""')}"';
+      out.execute(
+          type == 'trigger' ? 'DROP TRIGGER $quoted;' : 'DROP VIEW $quoted;');
+      dropped++;
+    }
+    if (dropped > 0) {
+      report.warnings.add(
+          'Removed $dropped unrecognized database trigger/view object(s) '
+          'from the newest backup.');
+    }
+  }
+
+  /// True only for the two trigger shapes JW Library itself ships:
+  /// a body that does nothing but stamp LastModified with the current
+  /// time, or a RAISE guard on the LastModified table.
+  static bool _isJwLibraryTrigger(String table, String sql) {
+    final normalized =
+        sql.toUpperCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+    final begin = normalized.indexOf(' BEGIN ');
+    if (begin < 0) return false;
+    var body = normalized.substring(begin + ' BEGIN '.length).trim();
+    if (body.endsWith('END')) {
+      body = body.substring(0, body.length - 'END'.length).trim();
+    }
+    const stamp = 'UPDATE LASTMODIFIED SET LASTMODIFIED = '
+        "STRFTIME('%Y-%M-%DT%H:%M:%SZ', 'NOW');";
+    if (body == stamp) return true;
+    return table == 'LastModified' &&
+        RegExp(r'^SELECT RAISE\s*\(\s*(ABORT|FAIL|IGNORE|ROLLBACK)\b')
+            .hasMatch(body);
+  }
+
+  /// Audit H2 (base side): rewrites IndependentMedia.FilePath and
+  /// PlaylistItem.ThumbnailFilePath values in the copied base database
+  /// to flat file names, matching how the files themselves were copied
+  /// into the output directory.
+  static void _sanitizeBaseMediaPaths(Database out, MergeReport report) {
+    var fixed = 0;
+    final tables = _tableNames(out);
+    if (tables.contains('IndependentMedia')) {
+      for (final row in out.select(
+          'SELECT IndependentMediaId, FilePath FROM IndependentMedia;')) {
+        final raw = row['FilePath'] as String?;
+        final safe = _safeMediaFileName(raw);
+        if (safe != raw) {
+          out.execute(
+              'UPDATE IndependentMedia SET FilePath = ? WHERE '
+              'IndependentMediaId = ?;',
+              <Object?>[safe ?? 'media_${row['IndependentMediaId']}',
+                row['IndependentMediaId']]);
+          fixed++;
+        }
+      }
+    }
+    if (tables.contains('PlaylistItem') &&
+        _columnNames(out, 'PlaylistItem').contains('ThumbnailFilePath')) {
+      for (final row in out.select(
+          'SELECT PlaylistItemId, ThumbnailFilePath FROM PlaylistItem '
+          'WHERE ThumbnailFilePath IS NOT NULL;')) {
+        final raw = row['ThumbnailFilePath'] as String;
+        final safe = _safeMediaFileName(raw);
+        if (safe != raw) {
+          out.execute(
+              'UPDATE PlaylistItem SET ThumbnailFilePath = ? WHERE '
+              'PlaylistItemId = ?;',
+              <Object?>[safe, row['PlaylistItemId']]);
+          fixed++;
+        }
+      }
+    }
+    if (fixed > 0) {
+      report.warnings.add(
+          'Corrected $fixed media file path(s) in the newest backup '
+          'that pointed outside the backup archive.');
+    }
+  }
+
   static void _normalizeDestinationSchema(Database out) {
     final noteCols = _columnNames(out, 'Note');
     if (noteCols.isNotEmpty && !noteCols.contains('Created')) {
@@ -324,6 +447,10 @@ class JwMergeEngine {
     if (!src.tables.contains('Location')) return map;
     final counts = ctx.report.counts('Location');
 
+    final destColumns = _columnNames(ctx.db, 'Location');
+    final hasSpecialty = destColumns.contains('Specialty');
+    final hasEdition = destColumns.contains('Edition');
+
     for (final row in src.db.select('SELECT * FROM Location;')) {
       final oldId = row['LocationId'] as int;
       final key = _locationKey(row);
@@ -335,11 +462,19 @@ class JwMergeEngine {
       }
       final newId = ++ctx.maxLocationId;
       try {
+        // BUGS.md #1: carry Specialty/Edition through instead of
+        // dropping them on insert (when the destination schema has
+        // those columns; older bases may not).
+        final extraColumns = <String>[
+          if (hasSpecialty) 'Specialty',
+          if (hasEdition) 'Edition',
+        ];
         ctx.execPrepared(
-          'insertLocation',
+          'insertLocation:${extraColumns.join(',')}',
           'INSERT INTO Location (LocationId, BookNumber, ChapterNumber, '
           'DocumentId, Track, IssueTagNumber, KeySymbol, MepsLanguage, Type, '
-          'Title) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);',
+          'Title${extraColumns.isEmpty ? '' : ', ${extraColumns.join(', ')}'}) '
+          'VALUES (${List<String>.filled(10 + extraColumns.length, '?').join(', ')});',
           <Object?>[
             newId,
             row['BookNumber'],
@@ -351,6 +486,8 @@ class JwMergeEngine {
             row['MepsLanguage'],
             row['Type'],
             row['Title'],
+            if (hasSpecialty) _rowValue(row, 'Specialty'),
+            if (hasEdition) _rowValue(row, 'Edition'),
           ],
         );
         ctx.locationsByKey[key] = newId;
@@ -385,7 +522,31 @@ class JwMergeEngine {
         row['KeySymbol'],
         row['MepsLanguage'],
         row['Type'],
+        // BUGS.md #1: locations differing only by Specialty/Edition are
+        // distinct locations, not duplicates.
+        _rowValue(row, 'Specialty'),
+        _rowValue(row, 'Edition'),
       ].map((v) => v?.toString() ?? '\u0000').join('\u0001');
+
+  /// Reads [column] from [row], returning null when an older schema
+  /// does not have that column at all.
+  static Object? _rowValue(Row row, String column) {
+    try {
+      return row[column];
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Audit H2: reduces a database-supplied media path to a flat file
+  /// name inside the archive, mirroring the archive extractor's
+  /// zip-slip flattening. Returns null for empty/dot paths.
+  static String? _safeMediaFileName(String? path) {
+    if (path == null) return null;
+    final name = p.basename(path.replaceAll('\\', '/'));
+    if (name.isEmpty || name == '.' || name == '..') return null;
+    return name;
+  }
 
   static int? _findLocationByUniqueKeys(Database db, Row row) {
     // UNIQUE(KeySymbol, IssueTagNumber, MepsLanguage, DocumentId, Track, Type)
@@ -431,6 +592,16 @@ class JwMergeEngine {
       final oldId = row['IndependentMediaId'] as int;
       final oldPath = row['FilePath'] as String;
       final hash = row['Hash'] as String;
+      // Audit H2: never trust the DB path for read or write; the
+      // extracted archive is flat, so the basename is the real file.
+      final safeOldPath = _safeMediaFileName(oldPath);
+      if (safeOldPath == null) {
+        ctx.report.warnings.add(
+            'Media entry $oldId in ${p.basename(src.originalPath)} had '
+            'an unusable file path and was skipped.');
+        counts.skipped++;
+        continue;
+      }
 
       final byHash = ctx.mediaByHash[hash];
       if (byHash != null) {
@@ -440,15 +611,15 @@ class JwMergeEngine {
         continue;
       }
 
-      var filePath = oldPath;
+      var filePath = safeOldPath;
       if (ctx.mediaPathsInUse.contains(filePath)) {
         // Same name, different content: rename to keep both files.
-        filePath = '${_randomHex(8)}_$oldPath';
+        filePath = '${_randomHex(8)}_$safeOldPath';
         while (ctx.mediaPathsInUse.contains(filePath)) {
-          filePath = '${_randomHex(8)}_$oldPath';
+          filePath = '${_randomHex(8)}_$safeOldPath';
         }
       }
-      final sourceFile = File(p.join(src.dir.path, oldPath));
+      final sourceFile = File(p.join(src.dir.path, safeOldPath));
       if (sourceFile.existsSync()) {
         sourceFile.copySync(p.join(ctx.outDir.path, filePath));
       } else {
@@ -478,6 +649,84 @@ class JwMergeEngine {
       counts.added++;
     }
     return maps;
+  }
+
+  /// Copies in any media file the output database references but the
+  /// output archive does not contain, taking it from a source backup that
+  /// has it. IndependentMedia files are matched by content Hash (never by
+  /// name alone); playlist thumbnails, which have no hash, are matched by
+  /// file name. Anything no source can supply is reported, not hidden.
+  void _reconcileReferencedMedia(_MergeContext ctx, List<_Source> others) {
+    // Hash -> a source file with that content, from non-base backups
+    // (base files were already copied into the output directory).
+    final byHash = <String, File>{};
+    final byName = <String, File>{};
+    for (final src in others) {
+      for (final f in src.dir.listSync().whereType<File>()) {
+        byName.putIfAbsent(p.basename(f.path), () => f);
+      }
+      if (!src.tables.contains('IndependentMedia')) continue;
+      for (final row
+          in src.db.select('SELECT FilePath, Hash FROM IndependentMedia;')) {
+        final safe = _safeMediaFileName(row['FilePath'] as String?);
+        if (safe == null) continue;
+        final file = File(p.join(src.dir.path, safe));
+        if (file.existsSync()) {
+          byHash.putIfAbsent(row['Hash'] as String, () => file);
+        }
+      }
+    }
+
+    var recovered = 0;
+    final stillMissing = <String>{};
+
+    if (ctx.tableExists('IndependentMedia')) {
+      for (final row in ctx.db
+          .select('SELECT FilePath, Hash FROM IndependentMedia;')) {
+        final safe = _safeMediaFileName(row['FilePath'] as String?);
+        if (safe == null) continue;
+        final dest = File(p.join(ctx.outDir.path, safe));
+        if (dest.existsSync()) continue;
+        final donor = byHash[row['Hash'] as String];
+        if (donor != null) {
+          donor.copySync(dest.path);
+          recovered++;
+        } else {
+          stillMissing.add(safe);
+        }
+      }
+    }
+
+    if (ctx.tableExists('PlaylistItem') &&
+        _columnNames(ctx.db, 'PlaylistItem').contains('ThumbnailFilePath')) {
+      for (final row in ctx.db.select(
+          'SELECT DISTINCT ThumbnailFilePath FROM PlaylistItem '
+          'WHERE ThumbnailFilePath IS NOT NULL;')) {
+        final safe = _safeMediaFileName(row['ThumbnailFilePath'] as String?);
+        if (safe == null) continue;
+        final dest = File(p.join(ctx.outDir.path, safe));
+        if (dest.existsSync()) continue;
+        final donor = byName[safe];
+        if (donor != null) {
+          donor.copySync(dest.path);
+          recovered++;
+        } else {
+          stillMissing.add(safe);
+        }
+      }
+    }
+
+    if (recovered > 0) {
+      ctx.report.warnings.add(
+          'Recovered $recovered media file(s) that were referenced by '
+          'the newest backup but missing from its archive, using copies '
+          'from the other backup(s).');
+    }
+    for (final name in stillMissing) {
+      ctx.report.warnings.add(
+          'Media file "$name" is referenced by the merged backup but '
+          'was missing from every source archive.');
+    }
   }
 
   // ---- UserMark + BlockRange ---------------------------------------------
@@ -610,15 +859,28 @@ class JwMergeEngine {
         if (incoming != null &&
             (existing.lastModified == null ||
                 incoming.isAfter(existing.lastModified!))) {
-          // Latest timestamp wins.
+          // Latest timestamp wins for content. Audit H4: never null
+          // out an existing highlight/location link just because the
+          // incoming reference could not be mapped - keep the base
+          // reference and warn instead of silently detaching the note.
+          final effectiveMark = mappedMark ?? existing.userMarkId;
+          final effectiveLoc = mappedLoc ?? existing.locationId;
+          if ((mappedMark == null && existing.userMarkId != null) ||
+              (mappedLoc == null && existing.locationId != null)) {
+            ctx.report.warnings.add(
+                'Note $guid was updated from '
+                '${p.basename(src.originalPath)}, but its highlight/'
+                'location link could not be matched there; the existing '
+                'link was kept.');
+          }
           ctx.execPrepared(
             'updateNote',
             'UPDATE Note SET UserMarkId = ?, LocationId = ?, Title = ?, '
             'Content = ?, LastModified = ?, BlockType = ?, '
             'BlockIdentifier = ? WHERE NoteId = ?;',
             <Object?>[
-              mappedMark,
-              mappedLoc,
+              effectiveMark,
+              effectiveLoc,
               row['Title'],
               row['Content'],
               row['LastModified'],
@@ -627,7 +889,8 @@ class JwMergeEngine {
               existing.id,
             ],
           );
-          ctx.notesByGuid[guid] = _NoteRef(existing.id, incoming);
+          ctx.notesByGuid[guid] =
+              _NoteRef(existing.id, incoming, effectiveMark, effectiveLoc);
           counts.updated++;
         } else {
           counts.skipped++;
@@ -635,6 +898,13 @@ class JwMergeEngine {
         continue;
       }
 
+      if ((row['UserMarkId'] != null && mappedMark == null) ||
+          (row['LocationId'] != null && mappedLoc == null)) {
+        ctx.report.warnings.add(
+            'Note $guid from ${p.basename(src.originalPath)} was '
+            'merged without its highlight/location link, which could '
+            'not be matched.');
+      }
       final newId = ++ctx.maxNoteId;
       ctx.execPrepared(
         'insertNote',
@@ -654,8 +924,9 @@ class JwMergeEngine {
           row['BlockIdentifier'],
         ],
       );
-      ctx.notesByGuid[guid] =
-          _NoteRef(newId, _parseTs(row['LastModified'] as String?));
+      ctx.notesByGuid[guid] = _NoteRef(
+          newId, _parseTs(row['LastModified'] as String?), mappedMark,
+          mappedLoc);
       map[oldId] = newId;
       counts.added++;
     }
@@ -763,7 +1034,10 @@ class JwMergeEngine {
           row['EndTrimOffsetTicks'],
           accuracyMap[row['Accuracy'] as int] ?? row['Accuracy'],
           row['EndAction'],
-          thumb == null ? null : (mediaMaps.pathMap[thumb] ?? thumb),
+          // Audit H2: thumbnail paths get the same flattening.
+          thumb == null
+              ? null
+              : (mediaMaps.pathMap[thumb] ?? _safeMediaFileName(thumb)),
         ],
       );
       ctx.playlistBySignature[signature] = newId;
@@ -969,7 +1243,10 @@ class JwMergeEngine {
         counts.skipped++;
         continue;
       }
-      final position = ctx.nextTagPosition(mappedTag);
+      // BUGS.md #2: keep the original ordering position when it is
+      // still free for this tag; only fall back to appending.
+      final position =
+          ctx.claimTagPosition(mappedTag, row['Position'] as int?);
       ctx.execPrepared(
         'insertTagMap',
         'INSERT INTO TagMap (TagMapId, PlaylistItemId, LocationId, NoteId, '
@@ -1210,9 +1487,12 @@ class _UserMarkRef {
 }
 
 class _NoteRef {
-  const _NoteRef(this.id, this.lastModified);
+  const _NoteRef(this.id, this.lastModified,
+      [this.userMarkId, this.locationId]);
   final int id;
   final DateTime? lastModified;
+  final int? userMarkId;
+  final int? locationId;
 }
 
 class _MediaRef {
@@ -1270,7 +1550,7 @@ class _MergeContext {
   final Set<String> tagMapTargets = <String>{};
   final Map<String, int> bookmarkSlots = <String, int>{}; // pubLoc:slot -> loc
   final Set<String> inputFieldKeys = <String>{};
-  final Map<int, int> _tagPositions = <int, int>{};
+  final Map<int, Set<int>> _usedTagPositions = <int, Set<int>>{};
 
   int maxLocationId = 0;
   int maxUserMarkId = 0;
@@ -1292,15 +1572,27 @@ class _MergeContext {
     return rs.first['m'] as int;
   }
 
-  int nextTagPosition(int tagId) {
-    final next = _tagPositions.putIfAbsent(tagId, () {
-      final rs = db.select(
-          'SELECT COALESCE(MAX(Position), -1) AS m FROM TagMap WHERE '
-          'TagId = ?;',
-          <Object?>[tagId]);
-      return (rs.first['m'] as int) + 1;
+  /// Claims [desired] position for [tagId] if free (BUGS.md #2:
+  /// preserve original ordering), otherwise appends after the current
+  /// maximum. Positions already in the base are loaded lazily per tag.
+  int claimTagPosition(int tagId, int? desired) {
+    final used = _usedTagPositions.putIfAbsent(tagId, () {
+      if (!tableExists('TagMap')) return <int>{};
+      return db
+          .select('SELECT Position FROM TagMap WHERE TagId = ?;',
+              <Object?>[tagId])
+          .map((row) => row['Position'] as int)
+          .toSet();
     });
-    _tagPositions[tagId] = next + 1;
+    if (desired != null && desired >= 0 && !used.contains(desired)) {
+      used.add(desired);
+      return desired;
+    }
+    var next = used.isEmpty ? 0 : used.reduce((a, b) => a > b ? a : b) + 1;
+    while (used.contains(next)) {
+      next++;
+    }
+    used.add(next);
     return next;
   }
 
@@ -1331,11 +1623,15 @@ class _MergeContext {
       }
     }
     if (tableExists('Note')) {
-      for (final row
-          in db.select('SELECT NoteId, Guid, LastModified FROM Note;')) {
+      for (final row in db.select(
+          'SELECT NoteId, Guid, LastModified, UserMarkId, LocationId '
+          'FROM Note;')) {
         notesByGuid[row['Guid'] as String] = _NoteRef(
-            row['NoteId'] as int,
-            JwMergeEngine._parseTs(row['LastModified'] as String?));
+          row['NoteId'] as int,
+          JwMergeEngine._parseTs(row['LastModified'] as String?),
+          row['UserMarkId'] as int?,
+          row['LocationId'] as int?,
+        );
       }
     }
     if (tableExists('Tag')) {

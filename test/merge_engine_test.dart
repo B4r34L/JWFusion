@@ -4,10 +4,8 @@
 /// `test/support/backup_fixture.dart`. These tests pin the engine's
 /// current correct behaviour so Phase 1+ changes can be made safely.
 ///
-/// Tests marked `skip:` assert the *desired* behaviour for known bugs
-/// (audit findings H2/H4, BUGS.md #1/#2). They are skipped, not deleted,
-/// so Phase 1 can un-skip them as each fix lands. Phase 0 changes no
-/// app behaviour.
+/// The former Phase 0 `skip:` pins (audit H2/H4, BUGS.md #1/#2) were
+/// un-skipped in Phase 1 as each fix landed.
 library;
 
 import 'dart:io';
@@ -646,9 +644,6 @@ void main() {
         final tagMap = merged.row('SELECT * FROM TagMap;')!;
         expect(tagMap['Position'], 7);
       },
-      skip: 'BUGS.md #2: engine reassigns Position sequentially '
-          '(jw_merge_engine.dart _mergeTagMaps), losing original ordering. '
-          'Un-skip in Phase 1 if position preservation is decided.',
     );
   });
 
@@ -881,10 +876,6 @@ void main() {
         final row = merged.row('SELECT * FROM IndependentMedia;')!;
         expect(row['FilePath'], isNot(contains('..')));
       },
-      skip: 'Audit H2: _mergeIndependentMedia trusts DB FilePath for read '
-          'and write (jw_merge_engine.dart:443-453). Phase 1 must '
-          'basename-flatten / isWithin-check like the archive extractor, '
-          'then un-skip this test.',
     );
   });
 
@@ -1135,24 +1126,32 @@ void main() {
     });
   });
 
-  group('known bugs pinned for Phase 1 (skipped)', () {
+  group('Phase 1 fixes (formerly pinned bugs)', () {
     test(
       'locations differing only by Specialty/Edition stay distinct '
       '(BUGS.md #1)',
       () async {
+        // Book/chapter null (publication-style location) so the
+        // schema UNIQUE constraints legally allow both rows; the
+        // dedup key alone must keep them distinct.
         final base = await fixture('base', lastModified: _baseDate).build((db) {
-          insert(db, 'Location', locationRow(1, specialty: 1, edition: 1));
+          insert(
+              db,
+              'Location',
+              locationRow(1,
+                  book: null, chapter: null, specialty: 1, edition: 1));
         });
         final older = await fixture('older').build((db) {
-          insert(db, 'Location', locationRow(1, specialty: 2, edition: 2));
+          insert(
+              db,
+              'Location',
+              locationRow(1,
+                  book: null, chapter: null, specialty: 2, edition: 2));
         });
 
         final (_, merged) = await merge(<File>[base, older]);
         expect(merged.count('Location'), 2);
       },
-      skip: 'BUGS.md #1: _locationKey omits Specialty/Edition, so these '
-          'dedup into one location. Desired behaviour needs the '
-          'side-by-side decision BUGS.md calls for; un-skip in Phase 1.',
     );
 
     test(
@@ -1173,9 +1172,6 @@ void main() {
         expect(location['Specialty'], 3);
         expect(location['Edition'], 4);
       },
-      skip: 'BUGS.md #1: location INSERT column list drops '
-          'Specialty/Edition (jw_merge_engine.dart _mergeLocations), so '
-          'merged locations lose those values. Phase 1 fix, then un-skip.',
     );
 
     test(
@@ -1222,9 +1218,123 @@ void main() {
             reason: 'existing highlight link must not be nulled');
         expect(note['LocationId'], isNotNull);
       },
-      skip: 'Audit H4: note UPDATE writes mappedMark/mappedLoc even when '
-          'null (jw_merge_engine.dart _mergeNotes), detaching the note. '
-          'Phase 1: keep existing refs + warn, then un-skip.',
     );
+  });
+
+  group('Phase 1 security fixes', () {
+    test(
+        'crafted triggers/views in base are stripped, JW Library '
+        'LastModified triggers kept (audit H3)', () async {
+      final base = await fixture('base', lastModified: _baseDate).build((db) {
+        insert(db, 'Note', <String, Object?>{
+          'NoteId': 1,
+          'Guid': 'base-note',
+          'Title': 'Base',
+          'LastModified': _baseDate,
+          'Created': _baseDate,
+        });
+        // Real JW Library shape (schema 13/14/16): bookkeeping triggers
+        // ON the content tables stamping LastModified, plus RAISE guards
+        // on LastModified itself. Both must survive; anything else goes.
+        db.execute("""
+          CREATE TRIGGER evil AFTER INSERT ON Note
+          BEGIN DELETE FROM Note; END;
+          CREATE TRIGGER evil_stamp AFTER UPDATE ON Note
+          BEGIN UPDATE LastModified SET LastModified = '2000-01-01'; END;
+          CREATE VIEW evil_view AS SELECT * FROM Note;
+          CREATE TRIGGER TR_Update_LastModified_Insert_Note
+          INSERT ON Note
+          BEGIN UPDATE LastModified
+            SET LastModified = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'); END;
+          CREATE TRIGGER TR_Update_LastModified_Delete_Tag
+          DELETE ON Tag
+          BEGIN UPDATE LastModified
+            SET LastModified = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'); END;
+          CREATE TRIGGER TR_Raise_Error_Before_Insert_LastModified
+          BEFORE INSERT ON LastModified
+          BEGIN SELECT RAISE (FAIL, 'INSERT INTO LastModified not allowed');
+          END;
+        """);
+      });
+      final older = await fixture('older').build((db) {
+        insert(db, 'Note', <String, Object?>{
+          'NoteId': 1,
+          'Guid': 'older-note',
+          'Title': 'Older',
+          'LastModified': _olderDate,
+          'Created': _olderDate,
+        });
+      });
+
+      final (report, merged) = await merge(<File>[base, older]);
+
+      expect(report.integrityOk, isTrue);
+      expect(merged.count('Note'), 2,
+          reason: 'evil trigger must not fire during merge');
+      final objects = merged
+          .rows('SELECT type, name FROM sqlite_master '
+              "WHERE type IN ('trigger', 'view') ORDER BY name;")
+          .map((r) => '${r['type']}:${r['name']}')
+          .toList();
+      expect(objects, <String>[
+        'trigger:TR_Raise_Error_Before_Insert_LastModified',
+        'trigger:TR_Update_LastModified_Delete_Tag',
+        'trigger:TR_Update_LastModified_Insert_Note',
+      ]);
+      expect(report.warnings.join('\n'), contains('unrecognized'));
+    });
+
+    test('base media FilePath traversal is rewritten flat (audit H2)',
+        () async {
+      final base = await fixture('base', lastModified: _baseDate).build((db) {
+        insert(db, 'IndependentMedia', <String, Object?>{
+          'IndependentMediaId': 1,
+          'OriginalFilename': 'x.jpg',
+          'FilePath': '../../x.jpg',
+          'MimeType': 'image/jpeg',
+          'Hash': 'hash-x',
+        });
+      });
+      final older = await fixture('older').build((db) {});
+
+      final (_, merged) = await merge(<File>[base, older]);
+      final row = merged.row('SELECT * FROM IndependentMedia;')!;
+      expect(row['FilePath'], 'x.jpg');
+    });
+
+    test(
+        'media file missing from base archive is recovered from another '
+        'source by hash', () async {
+      // Base references photo.jpg but its archive does not contain it
+      // (seen in a real merged backup); the older backup has the file.
+      final base = await fixture('base', lastModified: _baseDate).build((db) {
+        insert(db, 'IndependentMedia', <String, Object?>{
+          'IndependentMediaId': 1,
+          'OriginalFilename': 'photo.jpg',
+          'FilePath': 'photo.jpg',
+          'MimeType': 'image/jpeg',
+          'Hash': 'hash-photo',
+        });
+      });
+      final olderFixture = fixture('older');
+      olderFixture.addMediaFile('photo.jpg', <int>[1, 2, 3]);
+      final older = await olderFixture.build((db) {
+        insert(db, 'IndependentMedia', <String, Object?>{
+          'IndependentMediaId': 1,
+          'OriginalFilename': 'photo.jpg',
+          'FilePath': 'photo.jpg',
+          'MimeType': 'image/jpeg',
+          'Hash': 'hash-photo',
+        });
+      });
+
+      final (report, merged) = await merge(<File>[base, older]);
+
+      expect(report.integrityOk, isTrue);
+      expect(merged.count('IndependentMedia'), 1);
+      expect(merged.fileNames, contains('photo.jpg'),
+          reason: 'referenced file must be present in the output archive');
+      expect(report.warnings.join('\n'), contains('Recovered 1 media'));
+    });
   });
 }

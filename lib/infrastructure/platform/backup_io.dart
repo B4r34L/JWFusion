@@ -1,7 +1,23 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+
+/// Whether [path]'s name looks like a backup this app should try to open.
+///
+/// Accepts `.jwlibrary`, the double-extension names older Android saves
+/// produced (`.jwlibrary.zip`, `.jwlibrary.zip.jwlibrary`), and plain
+/// `.zip`: on Android the picker copies the chosen document to a cache
+/// path whose extension comes from its MIME type, and a backup's bytes
+/// sniff as ZIP, so a correctly named file can come back as `*.zip`.
+/// Name tolerance is safe because content is validated downstream (ZIP
+/// signature probe on merge add, full backup read in Explore) and invalid
+/// files get a visible error instead of being silently dropped.
+bool isAcceptedBackupPath(String path) {
+  final lower = path.toLowerCase();
+  return lower.endsWith('.jwlibrary') || lower.endsWith('.zip');
+}
 
 /// Platform adapter for picking backup files, providing scratch space, and
 /// saving the merged result. Keeps every platform difference out of the
@@ -36,7 +52,7 @@ class BackupIo {
     if (result == null) return const [];
     return result.paths
         .whereType<String>()
-        .where((path) => path.toLowerCase().endsWith('.jwlibrary'))
+        .where(isAcceptedBackupPath)
         .toList();
   }
 
@@ -52,17 +68,23 @@ class BackupIo {
     // file_picker 12.x requires `bytes` on every platform and writes the
     // file itself (SAF on mobile, direct write on desktop).
     final bytes = await File(mergedTempPath).readAsBytes();
-    if (Platform.isAndroid || Platform.isIOS) {
-      // `FileType.any` here was letting file_picker/Android's SAF infer a
-      // MIME type for the write (likely by content-sniffing the bytes,
-      // which really are a ZIP archive) and append its own extension on
-      // top of whatever the user typed - the double-extension bug QA
-      // reported (`...jwlibrary.zip.jwlibrary`). `FileType.custom` with an
-      // unregistered extension makes file_picker fall back to a wildcard
-      // MIME instead of guessing, the same way the desktop branch below
-      // already works. Matches the picker side, which uses the same fix
-      // for the opposite reason (showing files, not guessing an
-      // extension).
+    if (Platform.isAndroid) {
+      // file_picker 12.0.0-beta.7's Android saveFile ignores
+      // type/allowedExtensions and sets the SAF intent type from
+      // content-sniffing the bytes - a backup sniffs as application/zip,
+      // so SAF appends .zip and the plugin renames the result to
+      // `...jwlibrary.zip.jwlibrary` (confirmed on-device Dec 2026).
+      // Bypass it: MainActivity runs ACTION_CREATE_DOCUMENT with
+      // application/octet-stream, which has no registered extension, so
+      // the suggested name is kept exactly. Returns the document URI,
+      // or null if the user cancelled.
+      const channel = MethodChannel('com.b4r34l.jwfusion/save_file');
+      return channel.invokeMethod<String>('saveFile', {
+        'fileName': suggestedName,
+        'bytes': bytes,
+      });
+    }
+    if (Platform.isIOS) {
       return FilePicker.saveFile(
         fileName: suggestedName,
         type: FileType.custom,

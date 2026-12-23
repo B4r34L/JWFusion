@@ -75,6 +75,18 @@ class NoteExporter {
   /// newline, doubling up embedded quotes. Good enough for Excel/Sheets
   /// without pulling in a CSV package for six columns.
   String _csvField(String value) {
+    // Audit L1: neutralize spreadsheet formula injection. A note
+    // starting with =, +, -, @ (optionally after whitespace) would
+    // otherwise execute as a formula in Excel/Sheets.
+    final trimmed = value.trimLeft();
+    if (trimmed.startsWith('=') ||
+        trimmed.startsWith('+') ||
+        trimmed.startsWith('-') ||
+        trimmed.startsWith('@') ||
+        trimmed.startsWith('\t') ||
+        trimmed.startsWith('\r')) {
+      value = "'$value";
+    }
     final needsQuoting =
         value.contains(',') || value.contains('"') || value.contains('\n');
     if (!needsQuoting) return value;

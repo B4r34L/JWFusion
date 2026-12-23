@@ -502,6 +502,7 @@ class _SuccessView extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final report = controller.report;
+    final integrityOk = report?.integrityOk ?? true;
     final saved = controller.savedPath;
     final warnings = report?.warnings ?? const <String>[];
     final categories = report?.categorySummaries() ?? const <CategorySummary>[];
@@ -522,13 +523,20 @@ class _SuccessView extends StatelessWidget {
           width: 110,
           height: 110,
           decoration: BoxDecoration(
-            color: Colors.green.withValues(alpha: 0.12),
+            color: (integrityOk ? Colors.green : scheme.error)
+                .withValues(alpha: 0.12),
             shape: BoxShape.circle,
           ),
-          child: const Icon(Icons.check_rounded, size: 72, color: Colors.green),
+          child: Icon(
+              integrityOk ? Icons.check_rounded : Icons.error_rounded,
+              size: 72,
+              color: integrityOk ? Colors.green : scheme.error),
         ),
         const SizedBox(height: 24),
-        Text('Your merged backup is ready!',
+        Text(
+            integrityOk
+                ? 'Your merged backup is ready!'
+                : 'The merged backup failed its integrity check',
             textAlign: TextAlign.center,
             style: Theme.of(context)
                 .textTheme
@@ -536,8 +544,14 @@ class _SuccessView extends StatelessWidget {
                 ?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         Text(
-          '$added records were added and $updated were refreshed from your '
-          'older backups. Everything else was already up to date.',
+          integrityOk
+              ? '$added records were added and $updated were refreshed '
+                  'from your older backups. Everything else was already '
+                  'up to date.'
+              : 'The merged file did not pass its database integrity '
+                  'check, so it cannot be saved. Your original backups '
+                  'were not changed. Please try merging again, or use '
+                  'different backup files.',
           textAlign: TextAlign.center,
           style: Theme.of(context)
               .textTheme
@@ -606,7 +620,9 @@ class _SuccessView extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 28),
-        if (saved == null)
+        if (!integrityOk)
+          const SizedBox.shrink()
+        else if (saved == null)
           SizedBox(
             width: double.infinity,
             height: 64,

@@ -81,6 +81,45 @@ void main() {
     );
   });
 
+  test('duplicate entry names are rejected (audit M1)', () async {
+    final archive = Archive();
+    for (final name in <String>['userData.db', 'sub/userData.db']) {
+      final bytes = 'x'.codeUnits;
+      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+    }
+    final file = File(p.join(tempDir.path, 'dup.jwlibrary'));
+    await file.writeAsBytes(ZipEncoder().encode(archive)!, flush: true);
+
+    await expectLater(
+      const JwLibraryArchive()
+          .extract(file, Directory(p.join(tempDir.path, 'dup_out'))),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
+  test('entry count and size limits are enforced (audit M1)', () async {
+    final many = await craftedArchive(
+        <String, String>{'a.txt': 'a', 'b.txt': 'b', 'c.txt': 'c'});
+    await expectLater(
+      const JwLibraryArchive(maxEntries: 2)
+          .extract(many, Directory(p.join(tempDir.path, 'many_out'))),
+      throwsA(isA<FormatException>()),
+    );
+
+    final big = await craftedArchive(
+        <String, String>{'big.bin': 'x' * 100});
+    await expectLater(
+      const JwLibraryArchive(maxEntryBytes: 10)
+          .extract(big, Directory(p.join(tempDir.path, 'big_out'))),
+      throwsA(isA<FormatException>()),
+    );
+    await expectLater(
+      const JwLibraryArchive(maxTotalBytes: 10)
+          .extract(big, Directory(p.join(tempDir.path, 'total_out'))),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
   test('archive with no files is rejected', () async {
     final archiveFile = await craftedArchive({});
     final target = Directory(p.join(tempDir.path, 'extract_empty'));
