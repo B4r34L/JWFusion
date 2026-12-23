@@ -1,6 +1,6 @@
 # JW Fusion — Bug & Issue Tracker
 
-Last updated: 2026-08-14. Open items and known deviations that don't have a home elsewhere. When you fix one, move it to the bottom under "Resolved" with the build it shipped in — don't delete history.
+Last updated: 2026-12-23 (Phase 3 dependency/streamlining pass). Open items and known deviations that don't have a home elsewhere. When you fix one, move it to the bottom under "Resolved" with the build it shipped in — don't delete history.
 
 ## Open
 
@@ -14,24 +14,11 @@ Dart's dedup key for `Location` rows is `BookNumber, ChapterNumber, DocumentId, 
 
 Dedup uses one in-memory `Set` keyed on `tagId + target`. Actual schema has three separate UNIQUE constraints (`TagId+Position`, `TagId+NoteId`, `TagId+LocationId`) plus a CHECK that exactly one of Note/Location/PlaylistItem is set per row. Likely equivalent in effect; not verified against real data. Same caution as #1 — engine-core, don't touch without permission and a test pass.
 
-### 3. `desktop_drop` KGP (Kotlin Gradle Plugin) build warning
-**Severity:** none today — informational only. **File:** `pubspec.yaml` (`desktop_drop: ^0.7.1`).
-
-`flutter run`/build emits: *"Your app uses the following plugins that apply Kotlin Gradle Plugin (KGP): desktop_drop. Future versions of Flutter will fail to build..."* Confirmed via pub.dev (2026-08-14): latest is 0.7.0/0.7.1 (already pinned), no newer version migrates to Flutter's "Built-in Kotlin" mode yet. Not a build failure. Re-check pub.dev when doing routine dependency bumps; if a future Flutter stable actually starts hard-failing on this, that's the trigger to act, not before.
-
-### 4. `file_picker` deprecated `allowMultiple` usage
-**Severity:** none today — lint noise only. **Files:** `lib/infrastructure/platform/backup_io.dart`, `lib/presentation/state/explore_controller.dart`.
-
-Pinned to `file_picker: 12.0.0-beta.7` via `dependency_overrides` (for KGP/Built-in-Kotlin compatibility — see project history). This beta is mid-transition to a `pickFile()`/`List<PlatformFile>`-returning API and flags `allowMultiple` as deprecated, but the code still compiles and runs fine (returns `FilePickerResult?` as expected). 4 `deprecated_member_use` info-level notices in `flutter analyze`, deliberately deferred. Fix trigger: file_picker 12.0.0 ships stable — remove the override, migrate call sites, re-run full pick/save QA (this code was just hardened against a real SAF double-extension bug, so treat any touch here as high-care).
-
 ### 5. Version-code / release discipline (process, not code)
 **Severity:** low, process risk. Play Console version codes are global and permanent per app — once used, never reusable, even for deleted/archived uploads. Bit us once: `0.3.0+5` collided with an untracked prior upload live since 2026-08-03. **Always confirm the actual highest version code in Play Console itself before bumping `pubspec.yaml`'s `+build` number** — don't trust repo/`RELEASE_NOTES.md` history alone, it can drift from what's actually been uploaded.
 
 ### 6. Nested git repo inside working folder
 **Severity:** unknown, needs Pedro's input, not a code bug. `JWFusion_Local/JWFusion_Local/` has its own independent `.git`, which makes top-level `git status` show it as a single opaque "modified: JWFusion_Local (untracked content)" entry instead of real file diffs. Origin unknown — could be an accidental clone-inside-a-clone from initial setup. See `HANDOFF.md`. Don't delete without confirming.
-
-### 7. Working tree not committed (this session)
-**Severity:** process risk — large surface area of uncommitted work. As of 2026-08-14, everything from the Explore Notes feature, PrimeTestLab QA fixes, rate-prompt feature, walkthrough screen, and installer fix is sitting uncommitted in the working tree (see `git status` in `HANDOFF.md`). Commit in logical chunks before doing anything else destructive (dependency bumps, refactors) — right now a `git checkout .` would lose real, tested work.
 
 ## Deferred by explicit product decision (not bugs)
 
@@ -41,10 +28,15 @@ Pinned to `file_picker: 12.0.0-beta.7` via `dependency_overrides` (for KGP/Built
 ## Resolved (kept for history — don't re-investigate)
 
 - **Windows installer didn't update in place, left multiple installed versions.** Root cause: file-locking during overwrite if the app was running. Fixed by adding `CloseApplications=yes` / `RestartApplications=no` to `windows/installer/jwfusion_installer.iss`. User-confirmed fixed (build after `0.3.0`).
-- **Android SAF double-extension bug on save.** `saveMergedFile()` used `FileType.any` on Android/iOS, letting SAF's MIME inference append a wrong/duplicate extension. Fixed by switching to `FileType.custom, allowedExtensions: ['jwlibrary']`. Shipped in `0.3.0+6`. Flagged in the original fix as "the one I'd watch closest in testing" — worth a real-device sanity check if any related report comes in.
+- **Android SAF double-extension bug on save.** First fix (0.3.0+6, `FileType.custom`) did not hold: file_picker 12.0.0-beta.7's Android `saveFile` ignored type/extensions and content-sniffed the bytes as `application/zip`, producing `...jwlibrary.zip.jwlibrary` (confirmed on-device Dec 2026). Real fix (Phase 1, Dec 2026): Android save bypasses file_picker via an own MethodChannel running `ACTION_CREATE_DOCUMENT` with `application/octet-stream`. **Do not route Android save back through file_picker without on-device QA** — whether stable file_picker still sniffs is unverified.
 - **Explore search: naive substring match ("loss" matched "Colossians").** Replaced with word-boundary regex search (`note_search.dart`). Shipped in `0.3.0+6`.
 - **Explore entry point too small to notice.** Changed from plain `IconButton` to `IconButton.filledTonal`. Shipped in `0.3.0+6`.
 - **Duplicate file selection not detected across different paths to the same file.** Fixed via content-hash dedup in `merge_controller.dart`. Shipped `0.2.1+3`.
 - **First-launch walkthrough Get Started/Skip buttons did nothing.** Fixed. Shipped `0.2.1+3`.
 - **Crash merging pre-2023 backups** (older JW Library export schema layout). Fixed. Shipped `0.2.2+4`.
 - **Play Console version code collision (`0.3.0+5`).** See open item #5 for the process fix; the immediate collision was resolved by bumping to `0.3.0+6` after confirming Play Console's actual max version code.
+
+- **`desktop_drop` KGP build warning (was open #3).** desktop_drop 0.7.1 -> 0.8.4 (Phase 3, Dec 2026) applies KGP only when built-in Kotlin is off, and the template `android.builtInKotlin=false`/`android.newDsl=false` opt-outs were removed from android/gradle.properties; release APK builds clean on AGP 9. Flutter's tooling still prints the KGP warning (it detects the conditional plugin application), so treat the warning as known-noise until desktop_drop 0.9.x is unblocked. desktop_drop 0.9.x is blocked for now: it requires cross_file ^0.4, which file_picker 13.6.3 (cross_file ^0.3.5+4) cannot resolve with — revisit when file_picker moves to cross_file 0.4.
+- **`file_picker` beta pin + deprecated `allowMultiple` (was open #4).** Fixed Phase 3 (Dec 2026): dependency_override removed, file_picker 13.6.3 stable, call sites migrated (`pickFiles`/`pickFile`/`saveFile` returning `Uri`, save extensions via platform options). Android merged-backup save still uses the own-MethodChannel bypass (see above).
+- **Working tree not committed (was open #7).** Resolved: the Aug 2026 work is committed and merged; Phases 0-2 landed Dec 2026 with CI (analyze + test) on push/PR.
+- **Dependency age / SDK floors (audit M6).** Phase 3 (Dec 2026): archive 4.8.0, sqlite3 3.9.3 (sqlite3_flutter_libs dropped), flutter_lints 6.0.0, pubspec floors Dart ^3.13 / Flutter >=3.47 to match what resolves. Remaining analyze infos (9) are Flutter 3.50's `material.dart` -> `package:material_ui` deprecation; material_ui is not in the SDK yet, so that migration waits.

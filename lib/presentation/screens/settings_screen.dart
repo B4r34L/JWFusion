@@ -30,23 +30,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       fontWeight: FontWeight.w600,
                     )),
           ),
-          RadioListTile<ThemeMode>(
-            title: const Text('Match my device'),
-            value: ThemeMode.system,
+          RadioGroup<ThemeMode>(
             groupValue: _settings.themeMode,
-            onChanged: (mode) => _setTheme(mode),
-          ),
-          RadioListTile<ThemeMode>(
-            title: const Text('Light'),
-            value: ThemeMode.light,
-            groupValue: _settings.themeMode,
-            onChanged: (mode) => _setTheme(mode),
-          ),
-          RadioListTile<ThemeMode>(
-            title: const Text('Dark'),
-            value: ThemeMode.dark,
-            groupValue: _settings.themeMode,
-            onChanged: (mode) => _setTheme(mode),
+            onChanged: _setTheme,
+            child: const Column(
+              children: [
+                RadioListTile<ThemeMode>(
+                  title: Text('Match my device'),
+                  value: ThemeMode.system,
+                ),
+                RadioListTile<ThemeMode>(
+                  title: Text('Light'),
+                  value: ThemeMode.light,
+                ),
+                RadioListTile<ThemeMode>(
+                  title: Text('Dark'),
+                  value: ThemeMode.dark,
+                ),
+              ],
+            ),
           ),
           const Divider(height: 32),
           // Disabled, not removed: QA correctly flagged that this could be

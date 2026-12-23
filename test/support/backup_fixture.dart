@@ -83,7 +83,7 @@ class BackupFixture {
       });
       populate(db);
     } finally {
-      db.dispose();
+      db.close();
     }
 
     for (final entry in _mediaFiles.entries) {
@@ -401,7 +401,7 @@ class MergedOutput {
     return sha256.convert(bytes).toString();
   }
 
-  void close() => db.dispose();
+  void close() => db.close();
 }
 
 /// Decodes a manifest JSON string (kept here so tests don't import

@@ -142,7 +142,7 @@ class JwMergeEngine {
             .copy(p.join(outDir.path, 'userData.db'));
       }
       final outDbPath = p.join(outDir.path, 'userData.db');
-      base.db.dispose();
+      base.db.close();
       base.disposed = true;
 
       out = sqlite3.open(outDbPath);
@@ -252,7 +252,7 @@ class JwMergeEngine {
         _progress(0.88, 'Optimising database');
         out.execute('VACUUM;');
       }
-      out.dispose();
+      out.close();
       out = null;
 
       // ---- 6. Manifest + repack. ----
@@ -282,9 +282,9 @@ class JwMergeEngine {
       return report;
     } finally {
       ctx?.disposeStatements();
-      out?.dispose();
+      out?.close();
       for (final s in sources) {
-        if (!s.disposed) s.db.dispose();
+        if (!s.disposed) s.db.close();
       }
       try {
         await session.delete(recursive: true);
@@ -1920,7 +1920,7 @@ class _MergeContext {
 
   void disposeStatements() {
     for (final stmt in _statements.values) {
-      stmt.dispose();
+      stmt.close();
     }
     _statements.clear();
   }

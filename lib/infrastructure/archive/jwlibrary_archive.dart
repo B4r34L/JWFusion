@@ -78,7 +78,7 @@ class JwLibraryArchive {
       final outPath = p.join(rootPath, safeName);
       if (!p.isWithin(rootPath, outPath)) continue;
       final outFile = File(outPath);
-      await outFile.writeAsBytes(entry.content as List<int>, flush: true);
+      await outFile.writeAsBytes(entry.content, flush: true);
       extracted.add(outPath);
     }
 
@@ -105,10 +105,8 @@ class JwLibraryArchive {
       archive.addFile(ArchiveFile(p.basename(file.path), data.length, data));
     }
 
+    // archive 4.x: encode() returns the bytes directly (no null case).
     final encoded = ZipEncoder().encode(archive);
-    if (encoded == null) {
-      throw StateError('ZIP encoding produced no output.');
-    }
     await outputFile.parent.create(recursive: true);
     await outputFile.writeAsBytes(encoded, flush: true);
   }

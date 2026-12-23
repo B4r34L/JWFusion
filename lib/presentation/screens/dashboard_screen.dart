@@ -335,7 +335,7 @@ class _IdleView extends StatelessWidget {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: controller.selectedFiles.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final path = controller.selectedFiles[index];
                 final modified = _modifiedTimeOrNull(path);
