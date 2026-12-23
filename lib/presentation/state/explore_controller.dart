@@ -86,25 +86,24 @@ class ExploreController extends ChangeNotifier {
 
   /// Lets the user pick exactly one `.jwlibrary` file and loads its notes.
   Future<void> pickAndLoadBackup() async {
-    FilePickerResult? result;
+    // file_picker 13.x: pickFile() is the single-select call (the old
+    // allowMultiple flag is gone) and returns null on cancel.
+    final PlatformFile? picked;
     if (Platform.isAndroid || Platform.isIOS) {
-      result = await FilePicker.pickFiles(
+      picked = await FilePicker.pickFile(
         type: FileType.any,
-        allowMultiple: false,
         dialogTitle: 'Choose a backup to browse',
       );
     } else {
-      result = await FilePicker.pickFiles(
+      picked = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: const ['jwlibrary'],
-        allowMultiple: false,
         dialogTitle: 'Choose a backup to browse',
       );
     }
-    if (result == null) return; // user cancelled
+    if (picked == null) return; // user cancelled
 
-    final paths = result.paths.whereType<String>().toList();
-    final path = paths.isEmpty ? null : paths.first;
+    final path = picked.path;
     if (path == null || !isAcceptedBackupPath(path)) {
       errorMessage = 'Please choose a .jwlibrary backup file.';
       phase = ExplorePhase.error;
@@ -167,15 +166,22 @@ class ExploreController extends ChangeNotifier {
     final suggestedName = '${baseName}_notes.$extension';
     final bytes = Uint8List.fromList(utf8.encode(content));
 
-    final target = await FilePicker.saveFile(
+    // file_picker 13.x saveFile returns the saved file's Uri; the save
+    // extension filter lives in the per-platform options now. (Unlike
+    // the merged-backup save, note exports keep using the plugin on
+    // Android: md/csv/json have registered MIME types, so the SAF
+    // content-sniffing double-extension bug does not apply.)
+    final saved = await FilePicker.saveFile(
       fileName: suggestedName,
-      type: FileType.custom,
-      allowedExtensions: [extension],
       bytes: bytes,
       dialogTitle: 'Save exported notes',
+      darwinOptions: DarwinOptions(saveExtensions: [extension]),
+      windowsOptions: WindowsOptions(saveExtensions: [extension]),
+      linuxOptions: LinuxOptions(saveExtensions: [extension]),
     );
-    if (target != null) {
-      exportedPath = target;
+    if (saved != null) {
+      exportedPath =
+          saved.scheme == 'file' ? saved.toFilePath() : saved.toString();
       notifyListeners();
     }
   }

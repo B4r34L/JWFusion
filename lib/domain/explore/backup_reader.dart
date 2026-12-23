@@ -43,7 +43,7 @@ class BackupReader {
       db = sqlite3.open(dbFile.path, mode: OpenMode.readOnly);
       return _readNotes(db);
     } finally {
-      db?.dispose();
+      db?.close();
       try {
         await session.delete(recursive: true);
       } on FileSystemException {

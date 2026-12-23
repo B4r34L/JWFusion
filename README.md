@@ -8,7 +8,7 @@ is pure Dart and already platform-agnostic).
 
 📲 **Available on Google Play:** https://play.google.com/store/apps/details?id=com.b4r34l.jwfusion
 
-## Project layout (Clean Architecture)
+## Project layout
 
 ```
 lib/
@@ -17,18 +17,44 @@ lib/
       jw_merge_engine.dart    The Smart Merge engine (core of the app)
       backup_manifest.dart    manifest.json parsing/generation
       merge_report.dart       Result/statistics types
+    explore/
+      backup_reader.dart      Read-only note extraction from one backup
+      note_entry.dart         Note model for Explore
+      note_exporter.dart      Markdown/CSV/JSON export of notes
+      note_search.dart        Word-boundary note search + highlighting
     settings/
-      app_settings.dart       Global flags (askUserOnConflict, ...)
+      app_settings.dart       Persisted preferences (theme, walkthrough, ...)
   infrastructure/    Adapters touching the platform
     archive/
       jwlibrary_archive.dart  ZIP extract/repack for .jwlibrary files
-    database/
-      sqlite_bootstrap.dart   Native sqlite3 loading (Windows CLI)
-  presentation/      UI widgets (Phase 3)
+                                (size/entry limits, zip-slip protection)
+    platform/
+      backup_io.dart          File picking and saving. Android save uses
+                                its own SAF MethodChannel (see the comment
+                                there - do not route it back through
+                                file_picker without on-device QA)
+  presentation/
+    screens/         dashboard (merge), explore (browse/export notes),
+                     settings, first-launch walkthrough
+    state/           merge_controller, explore_controller
+    widgets/         highlighted_text, rate_app_dialog
   main.dart          App entry point
 bin/
-  jw_fusion_cli.dart Console test harness (Phase 2 verification)
+  jw_fusion_cli.dart Console merge harness (same engine, no UI)
+test/                Merge-engine, archive-safety, security and schema
+                     tests on synthetic fixture backups (no real data)
 ```
+
+## Features
+
+- **Merge** multiple `.jwlibrary` backups into one (see below), with
+  drag-and-drop on desktop, a live progress/cancel UI, and a per-category
+  result breakdown. Original backup files are never modified.
+- **Explore Notes**: open a single backup read-only, browse and search its
+  notes (word-boundary search with highlighting), and export the filtered
+  list as Markdown, CSV, or JSON.
+- First-launch walkthrough, settings (theme follows the OS by default),
+  fully offline - the app makes no network calls and collects no data.
 
 ## How the Smart Merge works
 
@@ -77,18 +103,16 @@ merged partially, so a future JW Library update cannot cause silent data
 loss. Unknown columns that exist in both backups are carried forward;
 anything that cannot be carried is named in the merge report warnings.
 
-## Phase 2: test from the Windows terminal
+## Merge from the terminal (CLI)
 
 ```powershell
 cd jw_fusion
 flutter pub get
-
-# One-time: put a 64-bit sqlite3.dll in this folder (only the CLI needs it;
-# the Flutter app bundles its own). Download "Precompiled Binaries for
-# Windows" (sqlite-dll-win-x64) from https://www.sqlite.org/download.html
-
 dart run bin/jw_fusion_cli.dart -o merged.jwlibrary "backup1.jwlibrary" "backup2.jwlibrary"
 ```
+
+(sqlite3 3.x bundles the native library via Dart build hooks - no
+`sqlite3.dll` to place anywhere.)
 
 The CLI prints progress, a per-table added/updated/skipped report, any
 warnings, and the integrity check result. Exit code 0 = clean merge.
@@ -99,22 +123,20 @@ Import the merged file into JW Library to verify, or inspect it directly:
 tar -xf merged.jwlibrary -C temp_check   # .jwlibrary is a ZIP
 ```
 
-## Phase 3: run the desktop app
+## Run the app
 
-The repo ships only Dart/Flutter sources; generate the platform folders once,
-then run:
+Platform folders (android/, windows/) are in the repo:
 
 ```powershell
 cd jw_fusion
-flutter create . --platforms=windows,android --project-name jw_fusion
 flutter pub get
-flutter run -d windows
+flutter run -d windows   # or -d <android-device>
+flutter test             # merge-engine test suite
+flutter analyze
 ```
 
-The app is one dashboard with three states: add files / merging (live
-percentage) / success (checkmark + "Choose where to save it"). The merge
-runs in a background isolate, so the window stays responsive. Original
-backup files are never modified.
+The merge runs in a background isolate, so the window stays responsive.
+Requires Dart ^3.13 / Flutter >=3.47 (CI pins Flutter 3.50.4).
 
 ## Roadmap
 
@@ -133,8 +155,9 @@ backup files are never modified.
 - [x] Drag-and-drop: drop `.jwlibrary` files anywhere on the idle screen
 - [x] Cancel button while a merge is processing (stops and discards, original
       backups untouched either way)
-- [x] Settings screen exposing the `askUserOnConflict` toggle (now persisted
-      across restarts)
+- [x] Settings screen (theme; the `askUserOnConflict` toggle is shown
+      disabled - conflict-resolution UI is a future feature, merges always
+      keep the most recently changed record)
 - [x] Success screen shows a friendly per-category breakdown (Notes,
       Highlights, Bookmarks, Tags, Playlists) instead of one combined total
 

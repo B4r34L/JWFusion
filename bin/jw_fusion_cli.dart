@@ -4,14 +4,13 @@
 //
 //   dart run bin/jw_fusion_cli.dart -o merged.jwlibrary backup1.jwlibrary backup2.jwlibrary [...]
 //
-// On Windows, place a 64-bit sqlite3.dll in the project folder (or PATH)
-// before running. The Flutter app itself does not need this - it bundles
-// sqlite via sqlite3_flutter_libs.
+// sqlite3 3.x bundles the native library via Dart build hooks, so no
+// sqlite3.dll needs to be placed anywhere (the old sqlite3_flutter_libs
+// dependency and Windows DLL bootstrap are gone).
 
 import 'dart:io';
 
 import 'package:jw_fusion/domain/merge/jw_merge_engine.dart';
-import 'package:jw_fusion/infrastructure/database/sqlite_bootstrap.dart';
 
 Future<void> main(List<String> args) async {
   final inputs = <String>[];
@@ -45,8 +44,6 @@ Future<void> main(List<String> args) async {
   if (!output.toLowerCase().endsWith('.jwlibrary')) {
     output = '$output.jwlibrary';
   }
-
-  ensureSqliteLoaded();
 
   stdout.writeln('JW Fusion - merging ${inputs.length} backups...');
   final engine = JwMergeEngine(

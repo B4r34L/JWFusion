@@ -37,9 +37,8 @@ void main() {
       archive.addFile(ArchiveFile(name, bytes.length, bytes));
     });
     final encoded = ZipEncoder().encode(archive);
-    expect(encoded, isNotNull);
     final file = File(p.join(tempDir.path, 'crafted.jwlibrary'));
-    await file.writeAsBytes(encoded!, flush: true);
+    await file.writeAsBytes(encoded, flush: true);
     return file;
   }
 
@@ -88,7 +87,7 @@ void main() {
       archive.addFile(ArchiveFile(name, bytes.length, bytes));
     }
     final file = File(p.join(tempDir.path, 'dup.jwlibrary'));
-    await file.writeAsBytes(ZipEncoder().encode(archive)!, flush: true);
+    await file.writeAsBytes(ZipEncoder().encode(archive), flush: true);
 
     await expectLater(
       const JwLibraryArchive()
