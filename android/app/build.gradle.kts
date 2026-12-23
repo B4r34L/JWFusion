@@ -60,6 +60,13 @@ android {
 
     buildTypes {
         release {
+            // Audit L3: R8 minify/shrink for release builds.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             // Uses the real upload key once android/key.properties exists;
             // falls back to the debug key so `flutter run --release` still
             // works before you've generated a keystore. A debug-signed

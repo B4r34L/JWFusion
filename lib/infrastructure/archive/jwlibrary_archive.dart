@@ -11,7 +11,19 @@ import 'package:path/path.dart' as p;
 /// `archive_io` convenience helpers) so behaviour is identical across
 /// Windows, Android, iOS and macOS and stable across `archive` versions.
 class JwLibraryArchive {
-  const JwLibraryArchive();
+  const JwLibraryArchive({
+    this.maxEntries = 10000,
+    this.maxEntryBytes = 512 * 1024 * 1024,
+    this.maxTotalBytes = 1024 * 1024 * 1024,
+  });
+
+  /// Audit M1 limits. Real backups hold a database, a manifest and at
+  /// most a few hundred playlist media files; these ceilings are far
+  /// above legitimate use and exist to stop zip bombs / memory
+  /// exhaustion from crafted archives. Injectable for tests.
+  final int maxEntries;
+  final int maxEntryBytes;
+  final int maxTotalBytes;
 
   /// Extracts [archiveFile] into [targetDir]. Returns the list of
   /// extracted file paths. Protects against zip-slip path traversal.
@@ -25,15 +37,44 @@ class JwLibraryArchive {
           'Not a valid .jwlibrary (ZIP) file: ${archiveFile.path} ($e)');
     }
 
+    final fileEntries = archive.where((e) => e.isFile).toList();
+    if (fileEntries.length > maxEntries) {
+      throw FormatException(
+          'Archive contains too many files (${fileEntries.length}); '
+          'refusing to extract ${archiveFile.path}.');
+    }
+    var totalBytes = 0;
+    for (final entry in fileEntries) {
+      if (entry.size > maxEntryBytes) {
+        throw FormatException(
+            'Archive entry "${entry.name}" is too large '
+            '(${entry.size} bytes); refusing to extract '
+            '${archiveFile.path}.');
+      }
+      totalBytes += entry.size;
+      if (totalBytes > maxTotalBytes) {
+        throw FormatException(
+            'Archive expands to more than $maxTotalBytes bytes; '
+            'refusing to extract ${archiveFile.path}.');
+      }
+    }
+
     await targetDir.create(recursive: true);
     final extracted = <String>[];
+    final seenNames = <String>{};
     final rootPath = p.canonicalize(targetDir.path);
 
-    for (final entry in archive) {
-      if (!entry.isFile) continue;
+    for (final entry in fileEntries) {
       // Flatten any directory components and forbid traversal.
       final safeName = p.basename(entry.name.replaceAll('\\', '/'));
       if (safeName.isEmpty || safeName == '..') continue;
+      // Audit M1: duplicates used to silently overwrite each other
+      // after flattening (two userData.db entries -> last wins).
+      if (!seenNames.add(safeName)) {
+        throw FormatException(
+            'Archive contains duplicate file "$safeName"; refusing to '
+            'extract ${archiveFile.path}.');
+      }
       final outPath = p.join(rootPath, safeName);
       if (!p.isWithin(rootPath, outPath)) continue;
       final outFile = File(outPath);

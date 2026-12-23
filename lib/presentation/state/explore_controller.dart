@@ -40,6 +40,12 @@ class ExploreController extends ChangeNotifier {
 
   ExplorePhase phase = ExplorePhase.idle;
   String? errorMessage;
+
+  /// Sanitized technical detail under [errorMessage]: what stage failed
+  /// and why, with file paths reduced to the file name. Gives a user
+  /// reporting a problem (and anyone debugging it) somewhere to start,
+  /// without showing raw exception text or full paths.
+  String? errorDetail;
   String sourceFileName = '';
   List<NoteEntry> allNotes = const <NoteEntry>[];
   String filterText = '';
@@ -99,7 +105,7 @@ class ExploreController extends ChangeNotifier {
 
     final paths = result.paths.whereType<String>().toList();
     final path = paths.isEmpty ? null : paths.first;
-    if (path == null || !path.toLowerCase().endsWith('.jwlibrary')) {
+    if (path == null || !isAcceptedBackupPath(path)) {
       errorMessage = 'Please choose a .jwlibrary backup file.';
       phase = ExplorePhase.error;
       notifyListeners();
@@ -108,6 +114,7 @@ class ExploreController extends ChangeNotifier {
 
     phase = ExplorePhase.loading;
     errorMessage = null;
+    errorDetail = null;
     exportedPath = null;
     notifyListeners();
 
@@ -120,7 +127,11 @@ class ExploreController extends ChangeNotifier {
       filterText = '';
       phase = ExplorePhase.loaded;
     } on Object catch (e) {
-      errorMessage = 'Could not read that backup: $e';
+      // Audit L2: friendly headline, plus a sanitized detail line so a
+      // failure can actually be diagnosed from a screenshot or report.
+      final described = describeExploreError(e, p.basename(path));
+      errorMessage = described.headline;
+      errorDetail = described.detail;
       phase = ExplorePhase.error;
     }
     notifyListeners();
@@ -174,8 +185,44 @@ class ExploreController extends ChangeNotifier {
     allNotes = const <NoteEntry>[];
     filterText = '';
     errorMessage = null;
+    errorDetail = null;
     exportedPath = null;
     sourceFileName = '';
     notifyListeners();
   }
+}
+
+/// Two-layer Explore error: a plain-language [headline] for the user and
+/// a [detail] line for debugging. The detail keeps the specific reason
+/// (missing database, duplicate entry, size limit, ...) and the file
+/// name, but strips directory paths and caps the length, so it is safe
+/// to show in the UI and to paste into a bug report.
+({String headline, String detail}) describeExploreError(
+    Object error, String fileName) {
+  String sanitize(String text) {
+    var cleaned = text.replaceAll(RegExp(r'(/[\w.\- ]+)+/'), '');
+    cleaned = cleaned.replaceAll(RegExp(r'([A-Za-z]:\\[\w.\- ]+\\)+'), '');
+    cleaned = cleaned.trim();
+    if (cleaned.length > 220) cleaned = '${cleaned.substring(0, 217)}...';
+    return cleaned;
+  }
+
+  return switch (error) {
+    FormatException e => (
+        headline: 'That file does not look like a valid JW Library backup.',
+        detail: 'Details: ${sanitize(e.message)} (file: $fileName)',
+      ),
+    FileSystemException e => (
+        headline: 'That backup file could not be opened. It may have '
+            'moved or been deleted.',
+        detail: 'Details: ${sanitize(e.message)}'
+            '${e.osError == null ? '' : ' (${e.osError!.message})'}'
+            ' (file: $fileName)',
+      ),
+    _ => (
+        headline: 'Could not read that backup. Please try another file.',
+        detail: 'Details: ${error.runtimeType}: '
+            '${sanitize(error.toString())} (file: $fileName)',
+      ),
+  };
 }
