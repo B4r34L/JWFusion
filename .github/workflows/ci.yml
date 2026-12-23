@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The merge-engine tests load the native sqlite3 library via FFI.
+      - name: Install sqlite3
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
+      - uses: subosito/flutter-action@v2
+        with:
+          # Pinned for reproducibility; pubspec.lock requires Flutter
+          # >=3.44 / Dart >=3.12. Bump deliberately, not by drift.
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # --no-fatal-infos: the codebase currently carries known info-level
+      # deprecations (file_picker beta `allowMultiple`, BUGS.md #4) that are
+      # scheduled for the Phase 3 dependency upgrade. Warnings and errors
+      # still fail the build.
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        run: flutter test
