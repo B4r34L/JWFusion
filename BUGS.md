@@ -1,6 +1,6 @@
 # JW Fusion — Bug & Issue Tracker
 
-Last updated: 2026-12-23 (Phase 3 dependency/streamlining pass). Open items and known deviations that don't have a home elsewhere. When you fix one, move it to the bottom under "Resolved" with the build it shipped in — don't delete history.
+Last updated: 2026-12-23 (0.4.0 release prep). Open items and known deviations that don't have a home elsewhere. When you fix one, move it to the bottom under "Resolved" with the build it shipped in — don't delete history.
 
 ## Open
 
@@ -13,9 +13,6 @@ Dart's dedup key for `Location` rows is `BookNumber, ChapterNumber, DocumentId, 
 **Severity:** low, unverified. **File:** `lib/domain/merge/jw_merge_engine.dart`.
 
 Dedup uses one in-memory `Set` keyed on `tagId + target`. Actual schema has three separate UNIQUE constraints (`TagId+Position`, `TagId+NoteId`, `TagId+LocationId`) plus a CHECK that exactly one of Note/Location/PlaylistItem is set per row. Likely equivalent in effect; not verified against real data. Same caution as #1 — engine-core, don't touch without permission and a test pass.
-
-### 5. Version-code / release discipline (process, not code)
-**Severity:** low, process risk. Play Console version codes are global and permanent per app — once used, never reusable, even for deleted/archived uploads. Bit us once: `0.3.0+5` collided with an untracked prior upload live since 2026-08-03. **Always confirm the actual highest version code in Play Console itself before bumping `pubspec.yaml`'s `+build` number** — don't trust repo/`RELEASE_NOTES.md` history alone, it can drift from what's actually been uploaded.
 
 ### 6. Nested git repo inside working folder
 **Severity:** unknown, needs Pedro's input, not a code bug. `JWFusion_Local/JWFusion_Local/` has its own independent `.git`, which makes top-level `git status` show it as a single opaque "modified: JWFusion_Local (untracked content)" entry instead of real file diffs. Origin unknown — could be an accidental clone-inside-a-clone from initial setup. See `HANDOFF.md`. Don't delete without confirming.
@@ -34,7 +31,8 @@ Dedup uses one in-memory `Set` keyed on `tagId + target`. Actual schema has thre
 - **Duplicate file selection not detected across different paths to the same file.** Fixed via content-hash dedup in `merge_controller.dart`. Shipped `0.2.1+3`.
 - **First-launch walkthrough Get Started/Skip buttons did nothing.** Fixed. Shipped `0.2.1+3`.
 - **Crash merging pre-2023 backups** (older JW Library export schema layout). Fixed. Shipped `0.2.2+4`.
-- **Play Console version code collision (`0.3.0+5`).** See open item #5 for the process fix; the immediate collision was resolved by bumping to `0.3.0+6` after confirming Play Console's actual max version code.
+- **Play Console version code collision (`0.3.0+5`).** See the resolved #5 entry below for the process fix; the immediate collision was resolved by bumping to `0.3.0+6` after confirming Play Console's actual max version code.
+- **Version-code / release discipline (was open #5).** Process verified for 0.4.0: Play Console checked Dec 23, 2026 — highest version code anywhere was 7 (0.3.0 production, 100% rollout; codes 1/2/3/5/6 also present, no 4), so 0.4.0 uses code 8. Keep confirming in Play Console before every bump; version codes are global and permanent, never reusable.
 
 - **`desktop_drop` KGP build warning (was open #3).** desktop_drop 0.7.1 -> 0.8.4 (Phase 3, Dec 2026) applies KGP only when built-in Kotlin is off, and the template `android.builtInKotlin=false`/`android.newDsl=false` opt-outs were removed from android/gradle.properties; release APK builds clean on AGP 9. Flutter's tooling still prints the KGP warning (it detects the conditional plugin application), so treat the warning as known-noise until desktop_drop 0.9.x is unblocked. desktop_drop 0.9.x is blocked for now: it requires cross_file ^0.4, which file_picker 13.6.3 (cross_file ^0.3.5+4) cannot resolve with — revisit when file_picker moves to cross_file 0.4.
 - **`file_picker` beta pin + deprecated `allowMultiple` (was open #4).** Fixed Phase 3 (Dec 2026): dependency_override removed, file_picker 13.6.3 stable, call sites migrated (`pickFiles`/`pickFile`/`saveFile` returning `Uri`, save extensions via platform options). Android merged-backup save still uses the own-MethodChannel bypass (see above).
