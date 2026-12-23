@@ -25,7 +25,9 @@ const _pages = [
     title: 'Tap Merge',
     description:
         'JW Fusion combines them into one file. Every note, highlight, '
-        'tag, and bookmark is kept - your original files are never changed.',
+        'tag, and bookmark is kept - including ones you deleted on '
+        'another device, if an older backup still has them. Your '
+        'original files are never changed.',
   ),
   _WalkthroughPage(
     icon: Icons.save_alt,

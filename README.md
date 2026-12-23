@@ -59,6 +59,24 @@ Backups with older database schemas merge their notes, highlights, tags and
 bookmarks; legacy-format playlists/tag-positions are skipped with a clear
 warning rather than corrupted.
 
+### Deletions come back (by design)
+
+JW Fusion is a union merge: it keeps every record found in any of the
+backups. If you deleted a note, highlight, or bookmark on one device but
+it still exists in an older backup you merge, it will reappear in the
+merged file. This is deliberate - the app never decides your data should
+stay deleted. To make a deletion stick, delete it again after importing
+the merged backup into JW Library, and avoid merging older backups after
+that.
+
+### Schema versions
+
+Backups from JW Library database schema versions up to 16 are supported.
+A backup from a newer schema is refused with a clear message rather than
+merged partially, so a future JW Library update cannot cause silent data
+loss. Unknown columns that exist in both backups are carried forward;
+anything that cannot be carried is named in the merge report warnings.
+
 ## Phase 2: test from the Windows terminal
 
 ```powershell

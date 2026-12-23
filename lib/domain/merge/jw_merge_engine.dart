@@ -33,6 +33,14 @@ typedef MergeProgress = void Function(double progress, String message);
 ///                          hashes, locations, markers)
 /// * Unique records are inserted with freshly assigned primary keys and all
 ///   foreign keys remapped.
+/// Deletion policy (audit M3, explicit product decision): this is a
+/// union merge with no tombstones. A note/highlight/bookmark deleted
+/// on one device WILL come back if it still exists in another backup
+/// being merged. That is the intended "without losing data" behaviour:
+/// JW Fusion never decides a record should stay deleted. Users who
+/// want a deletion to stick must delete it again after importing the
+/// merged backup, and not merge older backups afterwards.
+///
 /// * Conflicting records use "latest timestamp wins": Note rows compare
 ///   their own LastModified column; UserMark rows compare Version; tables
 ///   without per-row timestamps resolve in favour of the newer backup
@@ -51,6 +59,14 @@ class JwMergeEngine {
   final AppSettings settings;
   final JwLibraryArchive _archive = const JwLibraryArchive();
   final Random _random = Random.secure();
+
+  /// Highest JW Library database schema version this build has been
+  /// verified against (real exports seen: 13, 14, 16). Phase 2 / audit
+  /// M2: a newer schema is blocked with a clear message rather than
+  /// merged blind, because fixed column lists would silently drop
+  /// whatever the new schema added. Bump only after verifying against
+  /// a real export of the new version.
+  static const int maxSupportedSchemaVersion = 16;
 
   static const List<String> _playlistTables = <String>[
     'PlaylistItem',
@@ -92,7 +108,7 @@ class JwMergeEngine {
             'Reading ${p.basename(inputPaths[i])}');
         final dir = Directory(p.join(session.path, 'src_$i'));
         await _archive.extract(File(inputPaths[i]), dir);
-        sources.add(await _openSource(inputPaths[i], dir));
+        sources.add(await _openSource(inputPaths[i], dir, report));
       }
 
       // ---- 2. Newest backup becomes the base. ----
@@ -116,7 +132,14 @@ class JwMergeEngine {
       for (final f in base.dir.listSync().whereType<File>()) {
         final name = p.basename(f.path);
         if (name == 'manifest.json') continue; // regenerated below
+        if (name == base.databaseFileName && name != 'userData.db') {
+          continue; // copied to the standard name just below
+        }
         await f.copy(p.join(outDir.path, name));
+      }
+      if (base.databaseFileName != 'userData.db') {
+        await File(p.join(base.dir.path, base.databaseFileName))
+            .copy(p.join(outDir.path, 'userData.db'));
       }
       final outDbPath = p.join(outDir.path, 'userData.db');
       base.db.dispose();
@@ -130,7 +153,14 @@ class JwMergeEngine {
       // runs, keeping JW Library's own LastModified bookkeeping triggers
       // (real backups carry ~23 of them on the content tables).
       _stripUntrustedSchemaObjects(out, report);
-      _normalizeDestinationSchema(out);
+      if (_normalizeDestinationSchema(out)) {
+        report.warnings.add(
+            'The newest backup uses an older database layout; a missing '
+            'Note.Created column was added so newer records could merge. '
+            'The output manifest keeps the newest backup\'s schema '
+            'version (${base.schemaVersion}) because the rest of the '
+            'database layout is unchanged.');
+      }
       // Audit H2 (base side): media paths already in the base must not
       // point outside the archive either.
       _sanitizeBaseMediaPaths(out, report);
@@ -231,7 +261,14 @@ class JwMergeEngine {
       final manifest = BackupManifest.forMergedBackup(
         name: p.basenameWithoutExtension(outputPath),
         databaseHash: sha256.convert(dbBytes).toString(),
-        schemaVersion: base.schemaVersion,
+        // If the base manifest omitted its schema version, fall back to
+        // the newest version any source did state (already warned about
+        // at load); never emit the old invented default of 14.
+        schemaVersion: base.schemaVersion > 0
+            ? base.schemaVersion
+            : sources
+                .map((s) => s.schemaVersion)
+                .fold(0, (a, b) => a > b ? a : b),
         deviceName: settings.deviceName,
       );
       await File(p.join(outDir.path, 'manifest.json'))
@@ -261,22 +298,87 @@ class JwMergeEngine {
   // Source loading
   // ---------------------------------------------------------------------
 
-  Future<_Source> _openSource(String originalPath, Directory dir) async {
-    final dbFile = File(p.join(dir.path, 'userData.db'));
-    if (!dbFile.existsSync()) {
-      throw FormatException(
-          'No userData.db found inside $originalPath - not a user data backup.');
-    }
-    final db = sqlite3.open(dbFile.path, mode: OpenMode.readOnly);
-
-    var schemaVersion = 14;
-    var lastModified =
-        (await File(originalPath).stat()).modified.toUtc();
+  Future<_Source> _openSource(
+      String originalPath, Directory dir, MergeReport report) async {
+    final fileName = p.basename(originalPath);
+    BackupManifest? manifest;
     final manifestFile = File(p.join(dir.path, 'manifest.json'));
     if (manifestFile.existsSync()) {
-      final manifest =
+      manifest =
           BackupManifest.fromJsonString(await manifestFile.readAsString());
-      schemaVersion = manifest.schemaVersion;
+    } else {
+      report.warnings.add(
+          '"$fileName" has no manifest.json, so its schema version and '
+          'database hash could not be verified.');
+    }
+
+    // Audit M2: honour manifest databaseName instead of assuming
+    // userData.db, but only as a flat file name inside the archive.
+    var databaseFileName = 'userData.db';
+    final declaredName = manifest?.databaseName ?? 'userData.db';
+    if (declaredName != 'userData.db') {
+      final safe = _safeMediaFileName(declaredName);
+      if (safe != null && File(p.join(dir.path, safe)).existsSync()) {
+        databaseFileName = safe;
+        report.warnings.add(
+            '"$fileName" names its database "$declaredName" instead of '
+            'userData.db; it was read as-is and the merged output uses '
+            'the standard name.');
+      } else {
+        report.warnings.add(
+            '"$fileName" names its database "$declaredName", which was '
+            'not found in the archive; falling back to userData.db.');
+      }
+    }
+    final dbFile = File(p.join(dir.path, databaseFileName));
+    if (!dbFile.existsSync()) {
+      throw FormatException(
+          'No $databaseFileName found inside $originalPath - not a user '
+          'data backup.');
+    }
+
+    // Audit M2: verify the manifest hash against the actual database
+    // bytes (same SHA-256 the output manifest generation uses).
+    // Mismatch warns rather than blocks: JW Library itself has shipped
+    // backups whose hash lags the database, and the data may still be
+    // perfectly mergeable - but the user should know the file is not
+    // exactly what its manifest claims.
+    if (manifest != null) {
+      if (manifest.hash.isEmpty) {
+        report.warnings.add(
+            '"$fileName" manifest has no database hash, so the '
+            'database could not be verified.');
+      } else {
+        final actual =
+            sha256.convert(await dbFile.readAsBytes()).toString();
+        if (actual.toLowerCase() != manifest.hash.toLowerCase()) {
+          report.warnings.add(
+              '"$fileName" database does not match the hash in its '
+              'manifest; the file may have been modified or corrupted. '
+              'It was merged anyway - check the result carefully.');
+        }
+      }
+    }
+
+    final schemaVersion = manifest?.schemaVersion ?? 0;
+    if (manifest != null && !manifest.schemaVersionPresent) {
+      report.warnings.add(
+          '"$fileName" manifest does not state a database schema '
+          'version; it was merged without schema-version checks.');
+    }
+    if (schemaVersion > maxSupportedSchemaVersion) {
+      throw FormatException(
+          '"$fileName" uses JW Library database schema version '
+          '$schemaVersion, which is newer than this version of JW '
+          'Fusion supports (up to $maxSupportedSchemaVersion). '
+          'Merging it could silently lose data the new schema added, '
+          'so the merge was stopped. Update JW Fusion, or export the '
+          'backup from an older JW Library version.');
+    }
+
+    final db = sqlite3.open(dbFile.path, mode: OpenMode.readOnly);
+    var lastModified = (await File(originalPath).stat()).modified.toUtc();
+    if (manifest != null) {
       lastModified = manifest.parsedLastModified()?.toUtc() ?? lastModified;
     }
     // The database's own LastModified row is the most trustworthy signal.
@@ -295,6 +397,7 @@ class JwMergeEngine {
       tables: tables,
       lastModified: lastModified,
       schemaVersion: schemaVersion,
+      databaseFileName: databaseFileName,
     );
   }
 
@@ -417,18 +520,246 @@ class JwMergeEngine {
     }
   }
 
-  static void _normalizeDestinationSchema(Database out) {
+  /// Returns true when the destination schema was actually mutated, so
+  /// the caller can report that the output database no longer matches
+  /// the base schema version byte-for-byte (audit M2). The manifest
+  /// still reports the base version: claiming a newer version would be
+  /// false, since only this one column was added.
+  static bool _normalizeDestinationSchema(Database out) {
     final noteCols = _columnNames(out, 'Note');
     if (noteCols.isNotEmpty && !noteCols.contains('Created')) {
       out.execute('ALTER TABLE Note ADD COLUMN Created TEXT;');
+      return true;
     }
+    return false;
   }
 
   // ---------------------------------------------------------------------
   // Per-source merge
   // ---------------------------------------------------------------------
 
+  /// Columns each merge step writes explicitly, per table. Anything else
+  /// present in BOTH source and destination is an unknown (future JW
+  /// Library) column and is carried forward generically; anything only
+  /// in the source cannot be carried and is reported (audit M2).
+  static const Map<String, Set<String>> _handledColumns = <String, Set<String>>{
+    'Location': {
+      'LocationId',
+      'BookNumber',
+      'ChapterNumber',
+      'DocumentId',
+      'Track',
+      'IssueTagNumber',
+      'KeySymbol',
+      'MepsLanguage',
+      'Type',
+      'Title',
+      'Specialty',
+      'Edition',
+    },
+    'IndependentMedia': {
+      'IndependentMediaId',
+      'OriginalFilename',
+      'FilePath',
+      'MimeType',
+      'Hash',
+    },
+    'UserMark': {
+      'UserMarkId',
+      'ColorIndex',
+      'LocationId',
+      'StyleIndex',
+      'UserMarkGuid',
+      'Version',
+    },
+    'BlockRange': {
+      'BlockRangeId',
+      'BlockType',
+      'Identifier',
+      'StartToken',
+      'EndToken',
+      'UserMarkId',
+    },
+    'Note': {
+      'NoteId',
+      'Guid',
+      'UserMarkId',
+      'LocationId',
+      'Title',
+      'Content',
+      'LastModified',
+      'Created',
+      'BlockType',
+      'BlockIdentifier',
+    },
+    'Tag': {'TagId', 'Type', 'Name'},
+    'PlaylistItemAccuracy': {'PlaylistItemAccuracyId', 'Description'},
+    'PlaylistItem': {
+      'PlaylistItemId',
+      'Label',
+      'StartTrimOffsetTicks',
+      'EndTrimOffsetTicks',
+      'Accuracy',
+      'EndAction',
+      'ThumbnailFilePath',
+    },
+    'PlaylistItemIndependentMediaMap': {
+      'PlaylistItemId',
+      'IndependentMediaId',
+      'DurationTicks',
+    },
+    'PlaylistItemLocationMap': {
+      'PlaylistItemId',
+      'LocationId',
+      'MajorMultimediaType',
+      'BaseDurationTicks',
+    },
+    'PlaylistItemMarker': {
+      'PlaylistItemMarkerId',
+      'PlaylistItemId',
+      'Label',
+      'StartTimeTicks',
+      'DurationTicks',
+      'EndTransitionDurationTicks',
+    },
+    'PlaylistItemMarkerBibleVerseMap': {'PlaylistItemMarkerId', 'VerseId'},
+    'PlaylistItemMarkerParagraphMap': {
+      'PlaylistItemMarkerId',
+      'MepsDocumentId',
+      'ParagraphIndex',
+      'MarkerIndexWithinParagraph',
+    },
+    'TagMap': {
+      'TagMapId',
+      'PlaylistItemId',
+      'LocationId',
+      'NoteId',
+      'TagId',
+      'Position',
+    },
+    'Bookmark': {
+      'BookmarkId',
+      'LocationId',
+      'PublicationLocationId',
+      'Slot',
+      'Title',
+      'Snippet',
+      'BlockType',
+      'BlockIdentifier',
+    },
+    'InputField': {'LocationId', 'TextTag', 'Value'},
+    'LastModified': {'LastModified'},
+  };
+
+  static bool _safeIdentifier(String name) =>
+      RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(name);
+
+  /// Unknown columns present in both [src] and the destination for
+  /// [table] - the ones generic carry-forward can preserve.
+  List<String> _extraColumns(_MergeContext ctx, _Source src, String table) {
+    return ctx.extraColumnsCache.putIfAbsent('${src.originalPath}|$table', () {
+      if (!src.tables.contains(table) || !ctx.tables.contains(table)) {
+        return const <String>[];
+      }
+      final handled = _handledColumns[table] ?? const <String>{};
+      final srcCols = _columnNames(src.db, table);
+      return _columnNames(ctx.db, table)
+          .where((c) =>
+              srcCols.contains(c) && !handled.contains(c) && _safeIdentifier(c))
+          .toList();
+    });
+  }
+
+  /// Copies unknown-column values from a source [row] onto the
+  /// destination row identified by [where] (column -> value), after the
+  /// fixed-column INSERT/UPDATE for that record. No-op when the schemas
+  /// match what this build knows.
+  void _carryExtraColumns(_MergeContext ctx, _Source src, String table, Row row,
+      Map<String, Object?> where) {
+    final extras = _extraColumns(ctx, src, table);
+    if (extras.isEmpty) return;
+    final sets = extras.map((c) => '"$c" = ?').join(', ');
+    final conditions = where.keys.map((c) => '"$c" IS ?').join(' AND ');
+    ctx.execPrepared(
+      'carry:$table:${extras.join(',')}:${where.keys.join(',')}',
+      'UPDATE "$table" SET $sets WHERE $conditions;',
+      <Object?>[
+        for (final c in extras) _rowValue(row, c),
+        ...where.values,
+      ],
+    );
+  }
+
+  /// Audit M2: schema differences between a source and the destination
+  /// must never be silent. Unknown tables/columns with data that cannot
+  /// be carried are named in the report; unknown columns present on
+  /// both sides are carried forward and that is stated too.
+  void _reportSchemaDifferences(_MergeContext ctx, _Source src) {
+    final fileName = p.basename(src.originalPath);
+    for (final table in src.tables) {
+      if (table == 'sqlite_sequence' || !_safeIdentifier(table)) continue;
+      if (!ctx.tables.contains(table)) {
+        final count = src.db
+            .select('SELECT COUNT(*) AS c FROM "$table";')
+            .first['c'] as int;
+        if (count > 0) {
+          ctx.report.warnings
+              .add('"$fileName" contains a table "$table" ($count record(s)) '
+                  'that the newest backup does not have; those records were '
+                  'not merged.');
+        }
+        continue;
+      }
+      final srcCols = _columnNames(src.db, table);
+      final destCols = _columnNames(ctx.db, table);
+      for (final col in srcCols.difference(destCols)) {
+        if (!_safeIdentifier(col)) continue;
+        final count = src.db
+            .select('SELECT COUNT(*) AS c FROM "$table" '
+                'WHERE "$col" IS NOT NULL;')
+            .first['c'] as int;
+        if (count > 0) {
+          ctx.report.warnings
+              .add('"$fileName" has data in "$table.$col" ($count record(s)) '
+                  'that the newest backup\'s layout cannot hold; that data '
+                  'was not merged.');
+        }
+      }
+      final extras = _extraColumns(ctx, src, table);
+      if (extras.isNotEmpty) {
+        if (table == 'LastModified') {
+          ctx.report.warnings
+              .add('"$fileName" has extra LastModified column(s) '
+                  '(${extras.join(', ')}) that were not merged; only the '
+                  'timestamp is carried.');
+        } else {
+          ctx.report.warnings.add('"$fileName" has newer-layout column(s) '
+              '${extras.map((c) => '$table.$c').join(', ')}; values were '
+              'carried forward for new and updated records. Records '
+              'already in the newest backup keep its values.');
+        }
+      }
+      // Destination columns the source lacks and the merge does not
+      // fill: merged rows get NULL/default. Only worth reporting when
+      // the column is required with no default to fall back on.
+      final handled = _handledColumns[table] ?? const <String>{};
+      for (final info in ctx.db.select('PRAGMA table_info("$table");')) {
+        final col = info['name'] as String;
+        if (srcCols.contains(col) || handled.contains(col)) continue;
+        if (info['notnull'] == 1 &&
+            info['dflt_value'] == null &&
+            info['pk'] == 0) {
+          ctx.report.warnings
+              .add('The newest backup requires "$table.$col", which '
+                  '"$fileName" does not have; records merged from it have '
+                  'no value there.');
+        }
+      }
+    }
+  }
+
   void _mergeSource(_MergeContext ctx, _Source src) {
+    _reportSchemaDifferences(ctx, src);
     final locMap = _mergeLocations(ctx, src);
     final mediaMaps = _mergeIndependentMedia(ctx, src);
     final markMap = _mergeUserMarks(ctx, src, locMap);
@@ -490,6 +821,8 @@ class JwMergeEngine {
             if (hasEdition) _rowValue(row, 'Edition'),
           ],
         );
+        _carryExtraColumns(ctx, src, 'Location', row,
+            <String, Object?>{'LocationId': newId});
         ctx.locationsByKey[key] = newId;
         map[oldId] = newId;
         counts.added++;
@@ -642,6 +975,8 @@ class JwMergeEngine {
           hash,
         ],
       );
+      _carryExtraColumns(ctx, src, 'IndependentMedia', row,
+          <String, Object?>{'IndependentMediaId': newId});
       ctx.mediaByHash[hash] = _MediaRef(newId, filePath);
       ctx.mediaPathsInUse.add(filePath);
       maps.idMap[oldId] = newId;
@@ -772,6 +1107,8 @@ class JwMergeEngine {
               'deleteBlockRangesForMark',
               'DELETE FROM BlockRange WHERE UserMarkId = ?;',
               <Object?>[existing.id]);
+          _carryExtraColumns(ctx, src, 'UserMark', row,
+              <String, Object?>{'UserMarkId': existing.id});
           ctx.userMarksByGuid[guid] = _UserMarkRef(existing.id, incomingVersion);
           needRanges[existing.id] = oldId;
           counts.updated++;
@@ -801,6 +1138,8 @@ class JwMergeEngine {
           row['Version'],
         ],
       );
+      _carryExtraColumns(ctx, src, 'UserMark', row,
+          <String, Object?>{'UserMarkId': newId});
       ctx.userMarksByGuid[guid] = _UserMarkRef(newId, row['Version'] as int);
       map[oldId] = newId;
       needRanges[newId] = oldId;
@@ -829,6 +1168,8 @@ class JwMergeEngine {
               newMarkId,
             ],
           );
+          _carryExtraColumns(ctx, src, 'BlockRange', row,
+              <String, Object?>{'BlockRangeId': ctx.maxBlockRangeId});
           rangeCounts.added++;
         }
       });
@@ -889,6 +1230,8 @@ class JwMergeEngine {
               existing.id,
             ],
           );
+          _carryExtraColumns(ctx, src, 'Note', row,
+              <String, Object?>{'NoteId': existing.id});
           ctx.notesByGuid[guid] =
               _NoteRef(existing.id, incoming, effectiveMark, effectiveLoc);
           counts.updated++;
@@ -924,6 +1267,8 @@ class JwMergeEngine {
           row['BlockIdentifier'],
         ],
       );
+      _carryExtraColumns(
+          ctx, src, 'Note', row, <String, Object?>{'NoteId': newId});
       ctx.notesByGuid[guid] = _NoteRef(
           newId, _parseTs(row['LastModified'] as String?), mappedMark,
           mappedLoc);
@@ -955,6 +1300,8 @@ class JwMergeEngine {
         'INSERT INTO Tag (TagId, Type, Name) VALUES (?, ?, ?);',
         <Object?>[newId, row['Type'], row['Name']],
       );
+      _carryExtraColumns(
+          ctx, src, 'Tag', row, <String, Object?>{'TagId': newId});
       ctx.tagsByKey[key] = newId;
       map[oldId] = newId;
       counts.added++;
@@ -1005,6 +1352,8 @@ class JwMergeEngine {
           <Object?>[newId, desc],
         );
         ctx.accuracyByDesc[desc] = newId;
+        _carryExtraColumns(ctx, src, 'PlaylistItemAccuracy', row,
+            <String, Object?>{'PlaylistItemAccuracyId': newId});
         accuracyMap[oldId] = newId;
       }
     }
@@ -1040,6 +1389,8 @@ class JwMergeEngine {
               : (mediaMaps.pathMap[thumb] ?? _safeMediaFileName(thumb)),
         ],
       );
+      _carryExtraColumns(ctx, src, 'PlaylistItem', row,
+          <String, Object?>{'PlaylistItemId': newId});
       ctx.playlistBySignature[signature] = newId;
       map[oldId] = newId;
       counts.added++;
@@ -1057,6 +1408,12 @@ class JwMergeEngine {
           'VALUES (?, ?, ?);',
           <Object?>[newId, mediaId, m['DurationTicks']],
         );
+        _carryExtraColumns(
+            ctx, src, 'PlaylistItemIndependentMediaMap', m,
+            <String, Object?>{
+              'PlaylistItemId': newId,
+              'IndependentMediaId': mediaId,
+            });
       }
       for (final m in src.db.select(
           'SELECT * FROM PlaylistItemLocationMap WHERE PlaylistItemId = ?;',
@@ -1075,6 +1432,11 @@ class JwMergeEngine {
             m['BaseDurationTicks'],
           ],
         );
+        _carryExtraColumns(ctx, src, 'PlaylistItemLocationMap', m,
+            <String, Object?>{
+              'PlaylistItemId': newId,
+              'LocationId': mappedLoc,
+            });
       }
       for (final marker in src.db.select(
           'SELECT * FROM PlaylistItemMarker WHERE PlaylistItemId = ?;',
@@ -1095,6 +1457,8 @@ class JwMergeEngine {
             marker['EndTransitionDurationTicks'],
           ],
         );
+        _carryExtraColumns(ctx, src, 'PlaylistItemMarker', marker,
+            <String, Object?>{'PlaylistItemMarkerId': newMarkerId});
         if (src.tables.contains('PlaylistItemMarkerBibleVerseMap')) {
           for (final v in src.db.select(
               'SELECT * FROM PlaylistItemMarkerBibleVerseMap WHERE '
@@ -1106,6 +1470,12 @@ class JwMergeEngine {
               '(PlaylistItemMarkerId, VerseId) VALUES (?, ?);',
               <Object?>[newMarkerId, v['VerseId']],
             );
+            _carryExtraColumns(
+                ctx, src, 'PlaylistItemMarkerBibleVerseMap', v,
+                <String, Object?>{
+                  'PlaylistItemMarkerId': newMarkerId,
+                  'VerseId': v['VerseId'],
+                });
           }
         }
         if (src.tables.contains('PlaylistItemMarkerParagraphMap')) {
@@ -1125,6 +1495,13 @@ class JwMergeEngine {
                 v['MarkerIndexWithinParagraph'],
               ],
             );
+            _carryExtraColumns(
+                ctx, src, 'PlaylistItemMarkerParagraphMap', v,
+                <String, Object?>{
+                  'PlaylistItemMarkerId': newMarkerId,
+                  'MepsDocumentId': v['MepsDocumentId'],
+                  'ParagraphIndex': v['ParagraphIndex'],
+                });
           }
         }
       }
@@ -1260,6 +1637,8 @@ class JwMergeEngine {
           position,
         ],
       );
+      _carryExtraColumns(ctx, src, 'TagMap', row,
+          <String, Object?>{'TagMapId': ctx.maxTagMapId});
       ctx.tagMapTargets.add(dedupeKey);
       counts.added++;
     }
@@ -1318,6 +1697,8 @@ class JwMergeEngine {
           row['BlockIdentifier'],
         ],
       );
+      _carryExtraColumns(ctx, src, 'Bookmark', row,
+          <String, Object?>{'BookmarkId': ctx.maxBookmarkId});
       ctx.bookmarkSlots['$mappedPubLoc:$slot'] = mappedLoc;
       counts.added++;
     }
@@ -1349,6 +1730,10 @@ class JwMergeEngine {
         'VALUES (?, ?, ?);',
         <Object?>[mappedLoc, row['TextTag'], row['Value']],
       );
+      _carryExtraColumns(ctx, src, 'InputField', row, <String, Object?>{
+        'LocationId': mappedLoc,
+        'TextTag': row['TextTag'],
+      });
       ctx.inputFieldKeys.add(key);
       counts.added++;
     }
@@ -1469,6 +1854,7 @@ class _Source {
     required this.tables,
     required this.lastModified,
     required this.schemaVersion,
+    this.databaseFileName = 'userData.db',
   });
 
   final String originalPath;
@@ -1477,6 +1863,7 @@ class _Source {
   final Set<String> tables;
   final DateTime lastModified;
   final int schemaVersion;
+  final String databaseFileName;
   bool disposed = false;
 }
 
@@ -1519,6 +1906,10 @@ class _MergeContext {
   // source backup in the merge, instead of re-parsing the same INSERT/UPDATE
   // SQL text on every single row. Disposed once at the end of the merge.
   final Map<String, PreparedStatement> _statements = <String, PreparedStatement>{};
+
+  /// Cache for unknown-column detection, keyed by source path + table.
+  final Map<String, List<String>> extraColumnsCache =
+      <String, List<String>>{};
 
   /// Runs [sql] (cached under [key] the first time it's seen) with
   /// [params], reusing the same prepared statement on subsequent calls.

@@ -29,6 +29,9 @@ class BackupFixture {
     this.noteHasCreated = true,
     this.playlistTables = true,
     this.legacyPlaylistOnly = false,
+    this.omitSchemaVersion = false,
+    this.manifestHashOverride,
+    this.databaseName = 'userData.db',
   });
 
   final Directory dir;
@@ -49,6 +52,16 @@ class BackupFixture {
   /// which the engine should skip with a warning.
   final bool legacyPlaylistOnly;
 
+  /// Phase 2: leave schemaVersion out of the manifest entirely.
+  final bool omitSchemaVersion;
+
+  /// Phase 2: write this hash into the manifest instead of the real one.
+  final String? manifestHashOverride;
+
+  /// Phase 2: store the database under this archive name and declare it
+  /// in the manifest.
+  final String databaseName;
+
   final Map<String, List<int>> _mediaFiles = <String, List<int>>{};
 
   /// Adds a media file to the archive (flat name, like real backups).
@@ -61,7 +74,7 @@ class BackupFixture {
   Future<File> build(void Function(Database db) populate) async {
     final staging = Directory(p.join(dir.path, '${name}_staging'));
     await staging.create(recursive: true);
-    final dbPath = p.join(staging.path, 'userData.db');
+    final dbPath = p.join(staging.path, databaseName);
     final db = sqlite3.open(dbPath);
     try {
       _createSchema(db);
@@ -86,8 +99,18 @@ class BackupFixture {
       deviceName: 'FixtureDevice',
       now: DateTime.parse(lastModified),
     );
+    var manifestJson = manifest.toJsonString();
+    if (omitSchemaVersion || manifestHashOverride != null ||
+        databaseName != 'userData.db') {
+      final decoded = json.decode(manifestJson) as Map<String, dynamic>;
+      final backup = decoded['userDataBackup'] as Map<String, dynamic>;
+      if (omitSchemaVersion) backup.remove('schemaVersion');
+      if (manifestHashOverride != null) backup['hash'] = manifestHashOverride;
+      backup['databaseName'] = databaseName;
+      manifestJson = json.encode(decoded);
+    }
     await File(p.join(staging.path, 'manifest.json'))
-        .writeAsString(manifest.toJsonString(), flush: true);
+        .writeAsString(manifestJson, flush: true);
 
     final out = File(p.join(dir.path, '$name.jwlibrary'));
     await const JwLibraryArchive().compressDirectory(staging, out);

@@ -29,6 +29,7 @@ class BackupManifest {
     required this.databaseName,
     required this.hash,
     required this.schemaVersion,
+    this.schemaVersionPresent = true,
   });
 
   factory BackupManifest.fromJsonString(String source) {
@@ -44,7 +45,11 @@ class BackupManifest {
       deviceName: (backup['deviceName'] as String?) ?? 'Unknown device',
       databaseName: (backup['databaseName'] as String?) ?? 'userData.db',
       hash: (backup['hash'] as String?) ?? '',
-      schemaVersion: (backup['schemaVersion'] as num?)?.toInt() ?? 14,
+      // Phase 2 (audit M2): do not silently invent a schema version.
+      // 0 means "absent/unknown"; the merge engine warns and treats the
+      // backup cautiously instead of pretending it is schema 14.
+      schemaVersion: (backup['schemaVersion'] as num?)?.toInt() ?? 0,
+      schemaVersionPresent: backup['schemaVersion'] is num,
     );
   }
 
@@ -56,7 +61,12 @@ class BackupManifest {
   final String deviceName;
   final String databaseName;
   final String hash;
+
+  /// Manifest schema version, or 0 when the manifest did not state one.
   final int schemaVersion;
+
+  /// Whether the manifest actually contained a numeric schemaVersion.
+  final bool schemaVersionPresent;
 
   /// Builds a fresh manifest for a merged backup.
   factory BackupManifest.forMergedBackup({
