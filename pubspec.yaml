@@ -1,11 +1,11 @@
 name: jw_fusion
 description: Merge multiple .jwlibrary backup files into one unified backup without losing data.
 publish_to: 'none'
-version: 0.4.1+9
+version: 0.4.2+10
 
 environment:
   sdk: ^3.13.0
-  flutter: '>=3.47.0'
+  flutter: '>=3.50.0'  # appBuildName/appBuildNumber in Settings
 
 dependencies:
   flutter:

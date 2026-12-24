@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../domain/settings/app_settings.dart';
 import 'walkthrough_screen.dart';
 
 /// Simple settings screen. Exposes the app's user-facing preferences:
 /// conflict-resolution behavior (future feature, saved for later) and the
-/// theme (system / light / dark).
+/// theme (system / light / dark). Shows the installed version at the top, so
+/// nobody has to scroll or dig through system settings to find it.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -22,8 +24,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
         children: [
+          ListTile(
+            leading: Icon(Icons.info_outline,
+                color: Theme.of(context).colorScheme.primary),
+            title: const Text('Version ${appBuildName ?? 'unknown'}'),
+            subtitle: const Text('Build ${appBuildNumber ?? 'unknown'}. Tap to copy.'),
+            onTap: _copyVersion,
+          ),
+          const Divider(height: 32),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
             child: Text('Appearance',
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -97,6 +107,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _copyVersion() async {
+    final messenger = ScaffoldMessenger.of(context);
+    await Clipboard.setData(const ClipboardData(
+        text: 'JW Fusion ${appBuildName ?? 'unknown'} '
+            '(build ${appBuildNumber ?? 'unknown'})'));
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Version copied')));
   }
 
   void _setTheme(ThemeMode? mode) {

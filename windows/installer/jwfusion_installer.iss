@@ -21,7 +21,7 @@
 ; proceeds normally. It's not a sign anything is wrong.
 
 #define MyAppName "JW Fusion"
-#define MyAppVersion "0.4.1"
+#define MyAppVersion "0.4.2"
 #define MyAppPublisher "JW Fusion"
 #define MyAppExeName "jw_fusion.exe"
 #define MyAppURL "https://jwfusion.org"

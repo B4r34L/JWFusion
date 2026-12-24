@@ -4,7 +4,11 @@ Play Console release notes, kept here so there's a history outside the
 console itself. Newest first. Keep each entry under ~500 characters (Play's
 per-language limit on the release notes field).
 
-## 0.4.1+9 — Pending release (build 9)
+## 0.4.2+10 — Pending release (build 10)
+
+• New: see which version you have at the top of Settings. Tap it to copy.
+
+## 0.4.1+9 — Submitted to production Dec 24, 2026 (build 9)
 
 An important merge fix. Please update before your next merge.
 • Fixed: some merges could move notes, highlights or bookmarks to the wrong Bible chapter
