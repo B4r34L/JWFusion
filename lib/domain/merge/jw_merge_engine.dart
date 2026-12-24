@@ -457,7 +457,8 @@ class JwMergeEngine {
 
   /// True only for the two trigger shapes JW Library itself ships:
   /// a body that does nothing but stamp LastModified with the current
-  /// time, or a RAISE guard on the LastModified table.
+  /// time, or a RAISE guard on the LastModified table. The whole body has
+  /// to match, so nothing can follow an innocent-looking first statement.
   static bool _isJwLibraryTrigger(String table, String sql) {
     final normalized =
         sql.toUpperCase().replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -471,7 +472,8 @@ class JwMergeEngine {
         "STRFTIME('%Y-%M-%DT%H:%M:%SZ', 'NOW');";
     if (body == stamp) return true;
     return table == 'LastModified' &&
-        RegExp(r'^SELECT RAISE\s*\(\s*(ABORT|FAIL|IGNORE|ROLLBACK)\b')
+        RegExp(r'^SELECT RAISE ?\( ?(IGNORE|(ABORT|FAIL|ROLLBACK) ?, ?'
+                r'\x27([^\x27]|\x27\x27)*\x27) ?\) ?;$')
             .hasMatch(body);
   }
 
@@ -781,6 +783,7 @@ class JwMergeEngine {
     final destColumns = _columnNames(ctx.db, 'Location');
     final hasSpecialty = destColumns.contains('Specialty');
     final hasEdition = destColumns.contains('Edition');
+    var otherEditions = 0;
 
     for (final row in src.db.select('SELECT * FROM Location;')) {
       final oldId = row['LocationId'] as int;
@@ -830,10 +833,11 @@ class JwMergeEngine {
         // A UNIQUE constraint fired: an equivalent location exists in the
         // base under one of the schema's two natural keys (they can match
         // even when the full column tuple differs, e.g. differing Title).
-        final matched = _findLocationByUniqueKeys(ctx.db, row);
+        final matched = _findConflictingLocation(ctx.db, row);
         if (matched != null) {
-          map[oldId] = matched;
+          map[oldId] = matched['LocationId'] as int;
           counts.skipped++;
+          if (hasEdition && !_sameEdition(matched, row)) otherEditions++;
         } else {
           ctx.report.warnings.add(
               'Location $oldId from ${p.basename(src.originalPath)} could '
@@ -842,6 +846,12 @@ class JwMergeEngine {
           counts.skipped++;
         }
       }
+    }
+    if (otherEditions > 0) {
+      ctx.report.warnings.add(
+          '$otherEditions location(s) in ${p.basename(src.originalPath)} are '
+          'already in the newest backup under another edition; their notes and '
+          'highlights were attached to the same chapter or document there.');
     }
     return map;
   }
@@ -857,8 +867,8 @@ class JwMergeEngine {
         row['Type'],
         // BUGS.md #1: locations differing only by Specialty/Edition are
         // distinct locations, not duplicates.
-        _rowValue(row, 'Specialty'),
-        _rowValue(row, 'Edition'),
+        _editionValue(row, 'Specialty'),
+        _editionValue(row, 'Edition'),
       ].map((v) => v?.toString() ?? '\u0000').join('\u0001');
 
   /// Reads [column] from [row], returning null when an older schema
@@ -871,6 +881,19 @@ class JwMergeEngine {
     }
   }
 
+  /// A Specialty/Edition value for comparing locations. JW Library's own
+  /// unique index uses COALESCE(..., ''), so NULL and '' are one value.
+  static Object? _editionValue(Row row, String column) {
+    final value = _rowValue(row, column);
+    return value == '' ? null : value;
+  }
+
+  static bool _sameEdition(Row a, Row b) =>
+      _editionValue(a, 'Specialty')?.toString() ==
+          _editionValue(b, 'Specialty')?.toString() &&
+      _editionValue(a, 'Edition')?.toString() ==
+          _editionValue(b, 'Edition')?.toString();
+
   /// Audit H2: reduces a database-supplied media path to a flat file
   /// name inside the archive, mirroring the archive extractor's
   /// zip-slip flattening. Returns null for empty/dot paths.
@@ -881,37 +904,57 @@ class JwMergeEngine {
     return name;
   }
 
-  static int? _findLocationByUniqueKeys(Database db, Row row) {
-    // UNIQUE(KeySymbol, IssueTagNumber, MepsLanguage, DocumentId, Track, Type)
-    var rs = db.select(
-      'SELECT LocationId FROM Location WHERE KeySymbol IS ? AND '
-      'IssueTagNumber = ? AND MepsLanguage IS ? AND DocumentId IS ? AND '
-      'Track IS ? AND Type = ?;',
-      <Object?>[
-        row['KeySymbol'],
-        row['IssueTagNumber'],
-        row['MepsLanguage'],
-        row['DocumentId'],
-        row['Track'],
-        row['Type'],
-      ],
-    );
-    if (rs.isNotEmpty) return rs.first['LocationId'] as int;
-    // UNIQUE(BookNumber, ChapterNumber, KeySymbol, MepsLanguage, Type)
-    rs = db.select(
-      'SELECT LocationId FROM Location WHERE BookNumber IS ? AND '
-      'ChapterNumber IS ? AND KeySymbol IS ? AND MepsLanguage IS ? AND '
-      'Type = ?;',
-      <Object?>[
-        row['BookNumber'],
-        row['ChapterNumber'],
-        row['KeySymbol'],
-        row['MepsLanguage'],
-        row['Type'],
-      ],
-    );
-    if (rs.isNotEmpty) return rs.first['LocationId'] as int;
-    return null;
+  /// The two sets of columns JW Library keeps unique in Location. Schema 16
+  /// adds Specialty/Edition to the first one.
+  static const List<String> _documentKey = <String>[
+    'KeySymbol',
+    'IssueTagNumber',
+    'MepsLanguage',
+    'DocumentId',
+    'Track',
+    'Type',
+  ];
+  static const List<String> _chapterKey = <String>[
+    'BookNumber',
+    'ChapterNumber',
+    'KeySymbol',
+    'MepsLanguage',
+    'Type',
+  ];
+
+  /// Finds the destination location that made inserting [row] fail, or null
+  /// when no unique key explains the failure.
+  ///
+  /// SQLite never treats NULLs as equal in a UNIQUE constraint, so a key
+  /// with a NULL column cannot be the cause and must not be searched: every
+  /// Bible chapter has a NULL DocumentId and Track, so matching on those
+  /// would return an arbitrary chapter.
+  static Row? _findConflictingLocation(Database db, Row row) {
+    List<Row> matches(List<String> key) {
+      if (key.any((column) => row[column] == null)) return const <Row>[];
+      return db.select(
+        'SELECT * FROM Location WHERE '
+        '${key.map((column) => '$column = ?').join(' AND ')} '
+        'ORDER BY LocationId;',
+        <Object?>[for (final column in key) row[column]],
+      );
+    }
+
+    // Never cross chapters: two rows that both name one must name the same.
+    bool sameChapter(Row other) =>
+        <String>['BookNumber', 'ChapterNumber'].every((column) =>
+            other[column] == null ||
+            row[column] == null ||
+            other[column] == row[column]);
+
+    // Schema 16 can hold several editions of one document; prefer the same.
+    final candidates = <Row>[...matches(_chapterKey), ...matches(_documentKey)]
+        .where(sameChapter)
+        .toList();
+    for (final candidate in candidates) {
+      if (_sameEdition(candidate, row)) return candidate;
+    }
+    return candidates.isEmpty ? null : candidates.first;
   }
 
   // ---- IndependentMedia -------------------------------------------------

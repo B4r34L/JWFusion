@@ -1284,6 +1284,41 @@ void main() {
       expect(report.warnings.join('\n'), contains('unrecognized'));
     });
 
+    test('a RAISE guard carrying extra statements is stripped', () async {
+      final base = await fixture('base', lastModified: _baseDate).build((db) {
+        insert(db, 'Note', <String, Object?>{
+          'NoteId': 1,
+          'Guid': 'base-note',
+          'Title': 'Base',
+          'LastModified': _baseDate,
+          'Created': _baseDate,
+        });
+        db.execute("""
+          CREATE TRIGGER evil_guard BEFORE UPDATE ON LastModified
+          BEGIN SELECT RAISE(ABORT, 'x') WHERE 0; DELETE FROM Note; END;
+          CREATE TRIGGER evil_tail BEFORE DELETE ON LastModified
+          BEGIN SELECT RAISE(FAIL, 'x'); DELETE FROM Note; END;
+          CREATE TRIGGER guard_insert BEFORE INSERT ON LastModified
+          BEGIN SELECT RAISE(FAIL, 'Don''t insert; not allowed'); END;
+          CREATE TRIGGER guard_delete BEFORE DELETE ON LastModified
+          BEGIN SELECT RAISE ( IGNORE ); END;
+        """);
+      });
+      final older = await fixture('older').build((db) {});
+
+      final (_, merged) = await merge(<File>[base, older]);
+
+      expect(merged.count('Note'), 1,
+          reason: 'the trigger must not fire during the merge');
+      expect(
+        merged
+            .rows("SELECT name FROM sqlite_master WHERE type = 'trigger' "
+                'ORDER BY name;')
+            .map((r) => r['name']),
+        <String>['guard_delete', 'guard_insert'],
+      );
+    });
+
     test('base media FilePath traversal is rewritten flat (audit H2)',
         () async {
       final base = await fixture('base', lastModified: _baseDate).build((db) {
