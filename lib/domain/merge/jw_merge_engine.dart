@@ -76,6 +76,9 @@ class JwMergeEngine {
     'PlaylistItemMarker',
   ];
 
+  /// `Tag.Type` of a playlist. JW Library stores playlists as tags.
+  static const int _playlistTagType = 2;
+
   /// Minimum number of rows added/updated/repaired across the whole merge
   /// before a full `VACUUM` rewrite of the output database is worth its cost.
   static const int _vacuumRowThreshold = 200;
@@ -1305,6 +1308,7 @@ class JwMergeEngine {
       ctx.tagsByKey[key] = newId;
       map[oldId] = newId;
       counts.added++;
+      if (row['Type'] == _playlistTagType) ctx.report.playlistsAdded++;
     }
     return map;
   }
@@ -1641,6 +1645,7 @@ class JwMergeEngine {
           <String, Object?>{'TagMapId': ctx.maxTagMapId});
       ctx.tagMapTargets.add(dedupeKey);
       counts.added++;
+      if (playlistItemId != null) ctx.report.playlistEntriesAdded++;
     }
   }
 
