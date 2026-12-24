@@ -2,6 +2,7 @@ package com.b4r34l.jwfusion
 
 import android.app.Activity
 import android.content.Intent
+import com.google.android.play.core.review.ReviewManagerFactory
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -43,6 +44,30 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, REVIEW_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "requestReview" -> {
+                        requestReview()
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    /**
+     * Asks Google Play to show its own review card. Play decides whether the
+     * card appears (it has a quota) and never reports back, so every outcome,
+     * including no Play Store or no connection, is deliberately silent.
+     */
+    private fun requestReview() {
+        val manager = ReviewManagerFactory.create(this)
+        manager.requestReviewFlow().addOnCompleteListener { request ->
+            if (request.isSuccessful && !isFinishing && !isDestroyed) {
+                manager.launchReviewFlow(this, request.result)
+            }
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -74,6 +99,7 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "com.b4r34l.jwfusion/save_file"
+        private const val REVIEW_CHANNEL = "com.b4r34l.jwfusion/review"
         private const val REQUEST_CREATE_DOCUMENT = 0x4A57
     }
 }

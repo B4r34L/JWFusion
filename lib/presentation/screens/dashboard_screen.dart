@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
@@ -5,8 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../../domain/merge/merge_report.dart';
+import '../../infrastructure/platform/play_review.dart';
 import '../state/merge_controller.dart';
-import '../widgets/rate_app_dialog.dart';
 import 'explore_screen.dart';
 import 'settings_screen.dart';
 
@@ -59,14 +60,22 @@ DateTime? _modifiedTimeOrNull(String path) {
 /// Deliberately minimal: one obvious action at every moment, large targets
 /// and large text so it works for any age.
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  const DashboardScreen({
+    super.key,
+    @visibleForTesting this.controller,
+    @visibleForTesting this.requestReview = maybeRequestPlayReview,
+  });
+
+  final MergeController? controller;
+  final Future<void> Function() requestReview;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  final MergeController controller = MergeController();
+  late final MergeController controller =
+      widget.controller ?? MergeController();
   bool _dragging = false;
 
   @override
@@ -75,7 +84,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     controller.addListener(_onChanged);
   }
 
-  Future<void> _onChanged() async {
+  void _onChanged() {
     final rejection = controller.dropRejectionMessage;
     if (rejection != null) {
       controller.clearDropRejection();
@@ -83,11 +92,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(rejection)));
     }
-    // One-time nudge after the user's first successful merge - no-op on
-    // every call after the first (guarded inside maybeShowRatePrompt) and
-    // a no-op on every platform except Android.
-    if (controller.phase == MergePhase.success) {
-      await maybeShowRatePrompt(context);
+    // Only once a good merge has been saved: asking earlier would cover the
+    // save button, and a merge that failed its integrity check can't be
+    // saved at all. No-op after the first time and on every platform except
+    // Android (guarded inside maybeRequestPlayReview).
+    if (controller.savedPath != null) {
+      unawaited(widget.requestReview());
     }
     if (mounted) setState(() {});
   }

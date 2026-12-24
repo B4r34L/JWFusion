@@ -90,3 +90,10 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Google Play's In-App Review card (see MainActivity's "requestReview").
+    // The Play Store app does the networking; JW Fusion itself still has no
+    // INTERNET permission.
+    implementation("com.google.android.play:review:2.0.2")
+}

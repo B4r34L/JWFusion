@@ -6,6 +6,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jw_fusion/domain/merge/jw_merge_engine.dart';
 import 'package:jw_fusion/domain/merge/merge_report.dart';
+import 'package:jw_fusion/domain/merge/newer_schema_exception.dart';
+import 'package:jw_fusion/presentation/state/merge_controller.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
@@ -82,8 +84,11 @@ void main() {
           outputPath: p.join(tempDir.path, 'out.jwlibrary'),
           workDir: tempDir,
         ),
-        throwsA(isA<FormatException>().having((e) => e.message, 'message',
-            contains('schema version 17'))),
+        throwsA(isA<NewerSchemaException>()
+            .having((e) => e.message, 'message', contains('schema version 17'))
+            .having(friendlyMergeError, 'shown to the user',
+                allOf(contains('"newer.jwlibrary"'),
+                    contains('update that supports it is coming')))),
       );
     });
 

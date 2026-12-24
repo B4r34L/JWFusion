@@ -9,6 +9,7 @@ import '../../infrastructure/archive/jwlibrary_archive.dart';
 import '../settings/app_settings.dart';
 import 'backup_manifest.dart';
 import 'merge_report.dart';
+import 'newer_schema_exception.dart';
 
 /// Progress callback: [progress] is 0.0..1.0, [message] is a short
 /// human-readable description of the current stage.
@@ -75,6 +76,9 @@ class JwMergeEngine {
     'PlaylistItemLocationMap',
     'PlaylistItemMarker',
   ];
+
+  /// `Tag.Type` of a playlist. JW Library stores playlists as tags.
+  static const int _playlistTagType = 2;
 
   /// Minimum number of rows added/updated/repaired across the whole merge
   /// before a full `VACUUM` rewrite of the output database is worth its cost.
@@ -367,13 +371,11 @@ class JwMergeEngine {
           'version; it was merged without schema-version checks.');
     }
     if (schemaVersion > maxSupportedSchemaVersion) {
-      throw FormatException(
-          '"$fileName" uses JW Library database schema version '
-          '$schemaVersion, which is newer than this version of JW '
-          'Fusion supports (up to $maxSupportedSchemaVersion). '
-          'Merging it could silently lose data the new schema added, '
-          'so the merge was stopped. Update JW Fusion, or export the '
-          'backup from an older JW Library version.');
+      throw NewerSchemaException(
+        fileName: fileName,
+        schemaVersion: schemaVersion,
+        maxSupported: maxSupportedSchemaVersion,
+      );
     }
 
     final db = sqlite3.open(dbFile.path, mode: OpenMode.readOnly);
@@ -1348,6 +1350,7 @@ class JwMergeEngine {
       ctx.tagsByKey[key] = newId;
       map[oldId] = newId;
       counts.added++;
+      if (row['Type'] == _playlistTagType) ctx.report.playlistsAdded++;
     }
     return map;
   }
@@ -1684,6 +1687,7 @@ class JwMergeEngine {
           <String, Object?>{'TagMapId': ctx.maxTagMapId});
       ctx.tagMapTargets.add(dedupeKey);
       counts.added++;
+      if (playlistItemId != null) ctx.report.playlistEntriesAdded++;
     }
   }
 

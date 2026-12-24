@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import '../../domain/merge/jw_merge_engine.dart';
 import '../../domain/merge/merge_report.dart';
+import '../../domain/merge/newer_schema_exception.dart';
 import '../../infrastructure/platform/backup_io.dart';
 
 /// UI states of the dashboard.
@@ -397,7 +398,7 @@ Future<void> _mergeIsolateEntry(_MergeRequest request) async {
     );
     request.sendPort.send(_MergeDoneMsg(report));
   } on Object catch (e) {
-    request.sendPort.send(_MergeErrorMsg(_friendlyMergeError(e)));
+    request.sendPort.send(_MergeErrorMsg(friendlyMergeError(e)));
   }
 }
 
@@ -407,7 +408,9 @@ Future<void> _mergeIsolateEntry(_MergeRequest request) async {
 /// unfinished and gives the user nothing actionable. The engine's own
 /// exception text is still useful for *us*, so nothing here changes what
 /// gets thrown - only what the UI shows.
-String _friendlyMergeError(Object error) {
+@visibleForTesting
+String friendlyMergeError(Object error) {
+  if (error is NewerSchemaException) return error.userMessage;
   final text = error.toString();
   if (text.contains('Not a valid .jwlibrary (ZIP) file') ||
       text.contains('Archive contained no files')) {

@@ -37,9 +37,9 @@ class AppSettings extends ChangeNotifier {
   /// the dashboard - does not affect replaying it from Settings.
   bool hasSeenWalkthrough = false;
 
-  /// True once the "rate JW Fusion" prompt has been shown - it's a one-time
-  /// nudge after the first successful merge, never repeated, regardless of
-  /// whether the user rated, dismissed, or ignored it.
+  /// True once a Play Store review has been requested - it happens once,
+  /// after the first merged backup is saved, and is never repeated. Also true
+  /// for anyone who saw the rate dialog that versions 0.3.0 and 0.4.0 used.
   bool hasShownRatePrompt = false;
 
   bool _loaded = false;
@@ -71,9 +71,9 @@ class AppSettings extends ChangeNotifier {
     await prefs.setBool(_keyHasShownRatePrompt, hasShownRatePrompt);
   }
 
-  /// Marks the rate-app prompt as shown and persists it immediately - called
-  /// the moment the dialog is displayed (not just on a button press), so it
-  /// can never show twice even if the app is closed mid-dialog.
+  /// Marks the review request as made and persists it immediately - called
+  /// just before asking Google Play, so it can never be made twice even if
+  /// the app is closed while the card is on screen.
   Future<void> markRatePromptShown() async {
     if (hasShownRatePrompt) return;
     hasShownRatePrompt = true;

@@ -1,5 +1,5 @@
-/// A friendly, user-facing rollup of one or more raw table results - e.g.
-/// "Highlights" covers both the `UserMark` and `BlockRange` tables.
+/// A friendly, user-facing rollup of raw table results - e.g. "Highlights"
+/// for the `UserMark` table.
 class CategorySummary {
   const CategorySummary(this.label, this.added, this.updated);
 
@@ -14,10 +14,12 @@ class CategorySummary {
 /// actually recognise. Order here is the display order.
 const Map<String, List<String>> _categoryTables = <String, List<String>>{
   'Notes': ['Note'],
-  'Highlights': ['UserMark', 'BlockRange'],
+  'Highlights': ['UserMark'],
   'Bookmarks': ['Bookmark'],
-  'Tags': ['Tag', 'TagMap'],
-  'Playlists': [
+  'Tags': ['Tag'],
+  'Tag assignments': ['TagMap'],
+  'Playlists': [],
+  'Playlist items': [
     'PlaylistItem',
     'PlaylistItemAccuracy',
     'PlaylistItemIndependentMediaMap',
@@ -27,6 +29,11 @@ const Map<String, List<String>> _categoryTables = <String, List<String>>{
     'PlaylistItemMarkerParagraphMap',
   ],
 };
+
+/// Tables that only hold part of a record already counted above. A highlight
+/// is one `UserMark` row plus a `BlockRange` row for each stretch of text it
+/// covers, so counting the ranges too would report more highlights than exist.
+const Set<String> _uncountedTables = <String>{'BlockRange'};
 
 /// Per-table merge counters.
 class TableCounts {
@@ -68,14 +75,21 @@ class MergeReport {
   Duration elapsed = Duration.zero;
   bool integrityOk = false;
 
+  /// How many of the added `Tag` rows are playlists, and how many of the
+  /// added `TagMap` rows put an item in a playlist. JW Library keeps
+  /// playlists in the tag tables, so [tables] counts them as tags.
+  int playlistsAdded = 0;
+  int playlistEntriesAdded = 0;
+
   TableCounts counts(String table) =>
       tables.putIfAbsent(table, TableCounts.new);
 
   /// Rolls the raw per-table counts up into a handful of categories a user
   /// would recognise from JW Library (Notes, Highlights, Bookmarks, Tags,
-  /// Playlists), in a fixed display order. Categories with no activity are
+  /// Playlists, ...), in a fixed display order. Categories with no activity are
   /// left out. Anything not covered by a named category (Location,
-  /// IndependentMedia, InputField, ...) is folded into "Other data".
+  /// IndependentMedia, InputField, ...) is folded into "Other data", except
+  /// [_uncountedTables], which are left out entirely.
   List<CategorySummary> categorySummaries() {
     final claimed = <String>{};
     final result = <CategorySummary>[];
@@ -90,6 +104,9 @@ class MergeReport {
         updated += counts.updated;
         claimed.add(name);
       }
+      if (label == 'Tags') added -= playlistsAdded;
+      if (label == 'Tag assignments') added -= playlistEntriesAdded;
+      if (label == 'Playlists') added += playlistsAdded;
       if (added > 0 || updated > 0) {
         result.add(CategorySummary(label, added, updated));
       }
@@ -98,7 +115,7 @@ class MergeReport {
     var otherAdded = 0;
     var otherUpdated = 0;
     tables.forEach((name, counts) {
-      if (claimed.contains(name)) return;
+      if (claimed.contains(name) || _uncountedTables.contains(name)) return;
       otherAdded += counts.added;
       otherUpdated += counts.updated;
     });
