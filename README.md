@@ -33,11 +33,13 @@ lib/
                                 its own SAF MethodChannel (see the comment
                                 there - do not route it back through
                                 file_picker without on-device QA)
+      play_review.dart        One-time Google Play review card, requested
+                                after the first saved merge (Android only)
   presentation/
     screens/         dashboard (merge), explore (browse/export notes),
                      settings, first-launch walkthrough
     state/           merge_controller, explore_controller
-    widgets/         highlighted_text, rate_app_dialog
+    widgets/         highlighted_text
   main.dart          App entry point
 bin/
   jw_fusion_cli.dart Console merge harness (same engine, no UI)
