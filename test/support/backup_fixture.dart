@@ -19,6 +19,22 @@ import 'package:jw_fusion/infrastructure/archive/jwlibrary_archive.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+/// Which UNIQUE rules the fixture's `Location` table carries.
+enum LocationLayout {
+  /// Specialty/Edition columns, but the older document constraint that
+  /// ignores them. Not a real JW Library layout; kept as the default for
+  /// the tests written against it.
+  mixed,
+
+  /// Schema 14: no Specialty/Edition columns, both table constraints.
+  v14,
+
+  /// Schema 16: Specialty/Edition are TEXT, the chapter constraint is
+  /// unchanged, and the document constraint became the unique index
+  /// IX_Location_Media, which also covers Specialty/Edition.
+  v16,
+}
+
 /// Builds one synthetic backup and writes it to `<dir>/<name>.jwlibrary`.
 class BackupFixture {
   BackupFixture(
@@ -32,6 +48,7 @@ class BackupFixture {
     this.omitSchemaVersion = false,
     this.manifestHashOverride,
     this.databaseName = 'userData.db',
+    this.locationLayout = LocationLayout.mixed,
   });
 
   final Directory dir;
@@ -61,6 +78,8 @@ class BackupFixture {
   /// Phase 2: store the database under this archive name and declare it
   /// in the manifest.
   final String databaseName;
+
+  final LocationLayout locationLayout;
 
   final Map<String, List<int>> _mediaFiles = <String, List<int>>{};
 
@@ -118,10 +137,16 @@ class BackupFixture {
     return out;
   }
 
-  void _createSchema(Database db) {
-    db.execute('''
-      CREATE TABLE LastModified (LastModified TEXT NOT NULL);
-
+  String _locationSchema() {
+    const documentKey =
+        'KeySymbol, IssueTagNumber, MepsLanguage, DocumentId, Track, Type';
+    final editionColumns = switch (locationLayout) {
+      LocationLayout.mixed => 'Specialty INTEGER, Edition INTEGER,',
+      LocationLayout.v14 => '',
+      LocationLayout.v16 => 'Specialty TEXT, Edition TEXT,',
+    };
+    final v16 = locationLayout == LocationLayout.v16;
+    return '''
       CREATE TABLE Location (
         LocationId INTEGER PRIMARY KEY,
         BookNumber INTEGER,
@@ -132,12 +157,21 @@ class BackupFixture {
         KeySymbol TEXT,
         MepsLanguage TEXT,
         Type INTEGER NOT NULL DEFAULT 0,
-        Specialty INTEGER,
-        Edition INTEGER,
+        $editionColumns
         Title TEXT,
-        UNIQUE (KeySymbol, IssueTagNumber, MepsLanguage, DocumentId, Track, Type),
+        ${v16 ? '' : 'UNIQUE ($documentKey),'}
         UNIQUE (BookNumber, ChapterNumber, KeySymbol, MepsLanguage, Type)
       );
+      ${v16 ? "CREATE UNIQUE INDEX IX_Location_Media ON Location ("
+            "$documentKey, COALESCE(Specialty, ''), COALESCE(Edition, ''));" : ''}
+    ''';
+  }
+
+  void _createSchema(Database db) {
+    db.execute('''
+      CREATE TABLE LastModified (LastModified TEXT NOT NULL);
+
+      ${_locationSchema()}
 
       CREATE TABLE UserMark (
         UserMarkId INTEGER PRIMARY KEY,
