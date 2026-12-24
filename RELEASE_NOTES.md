@@ -4,7 +4,16 @@ Play Console release notes, kept here so there's a history outside the
 console itself. Newest first. Keep each entry under ~500 characters (Play's
 per-language limit on the release notes field).
 
-## 0.4.0+8 — Pending release (build 8)
+## 0.4.1+9 — Pending release (build 9)
+
+An important merge fix. Please update before your next merge.
+• Fixed: some merges could move notes, highlights or bookmarks to the wrong Bible chapter
+• If you merged with 0.4.0, check your notes, or merge your original backups again
+• The merge summary now shows correct highlight, tag and playlist counts
+• Clearer message when a backup comes from a newer JW Library version
+Still 100% offline — nothing leaves your device.
+
+## 0.4.0+8 — Production (build 8)
 
 A big reliability update:
 • Fixed saving: merged files no longer get a doubled ".zip" in the name
