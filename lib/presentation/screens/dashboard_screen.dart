@@ -7,7 +7,9 @@ import 'package:path/path.dart' as p;
 
 import '../../domain/merge/merge_report.dart';
 import '../../infrastructure/platform/play_review.dart';
+import '../../infrastructure/platform/windows_update.dart';
 import '../state/merge_controller.dart';
+import '../widgets/update_card.dart';
 import 'explore_screen.dart';
 import 'settings_screen.dart';
 
@@ -64,10 +66,12 @@ class DashboardScreen extends StatefulWidget {
     super.key,
     @visibleForTesting this.controller,
     @visibleForTesting this.requestReview = maybeRequestPlayReview,
+    @visibleForTesting this.checkForUpdate = checkForWindowsUpdate,
   });
 
   final MergeController? controller;
   final Future<void> Function() requestReview;
+  final Future<String?> Function() checkForUpdate;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -78,10 +82,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
       widget.controller ?? MergeController();
   bool _dragging = false;
 
+  /// Newer version to offer, or null. "Not now" clears it until the app is
+  /// next opened.
+  String? _updateVersion;
+
   @override
   void initState() {
     super.initState();
     controller.addListener(_onChanged);
+    unawaited(_checkForUpdate());
+  }
+
+  Future<void> _checkForUpdate() async {
+    final version = await widget.checkForUpdate();
+    if (mounted && version != null) setState(() => _updateVersion = version);
   }
 
   void _onChanged() {
@@ -176,7 +190,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: switch (controller.phase) {
-                        MergePhase.idle => _IdleView(controller: controller),
+                        MergePhase.idle => _IdleView(
+                            controller: controller,
+                            updateVersion: _updateVersion,
+                            onDismissUpdate: () =>
+                                setState(() => _updateVersion = null),
+                          ),
                         MergePhase.processing =>
                           _ProcessingView(controller: controller),
                         MergePhase.success =>
@@ -226,9 +245,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
 // ---------------------------------------------------------------------------
 
 class _IdleView extends StatelessWidget {
-  const _IdleView({required this.controller});
+  const _IdleView({
+    required this.controller,
+    required this.updateVersion,
+    required this.onDismissUpdate,
+  });
 
   final MergeController controller;
+  final String? updateVersion;
+  final VoidCallback onDismissUpdate;
 
   /// Path of the selected file with the latest modified time, or null if
   /// there aren't at least two files or none of their timestamps could be
@@ -272,6 +297,10 @@ class _IdleView extends StatelessWidget {
     return SingleChildScrollView(
       child: Column(
         children: [
+          if (updateVersion case final version?) ...[
+            UpdateCard(version: version, onDismiss: onDismissUpdate),
+            const SizedBox(height: 16),
+          ],
           const SizedBox(height: 8),
           Text('JW Fusion',
               style: Theme.of(context)

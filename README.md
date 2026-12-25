@@ -56,7 +56,12 @@ test/                Merge-engine, archive-safety, security and schema
   notes (word-boundary search with highlighting), and export the filtered
   list as Markdown, CSV, or JSON.
 - First-launch walkthrough, settings (theme follows the OS by default),
-  fully offline - the app makes no network calls and collects no data.
+  merging fully offline, no data collected.
+- **Update alert (Windows only)**: when it opens, the app reads
+  `https://jwfusion.org/windows-version.json` and offers a download if there
+  is a newer version. Nothing about the user or their backups is sent, and
+  without internet the check is skipped. The Android app makes no network
+  calls; Google Play updates it.
 
 ## How the Smart Merge works
 
@@ -169,7 +174,7 @@ Requires Dart ^3.13 / Flutter >=3.47 (CI pins Flutter 3.50.4).
 - [x] Generate upload keystore + `android/key.properties`
 - [x] Replace the default Flutter launcher icon with real app branding
 - [x] Build and upload an `.aab`, not the `.apk` (`flutter build appbundle`)
-- [x] Privacy policy URL + Data Safety form (app makes no network calls /
+- [x] Privacy policy URL + Data Safety form (Android app makes no network calls /
       collects no data)
 - [x] Store listing: screenshots, feature graphic, description (includes the
       "not affiliated with Watch Tower Bible and Tract Society" disclaimer

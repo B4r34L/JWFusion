@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -98,7 +100,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'affiliated with or endorsed by the Watch Tower Bible and '
               'Tract Society of Pennsylvania. "JW Library" is their '
               'trademark. All merging happens locally on this device - '
-              'nothing is uploaded.',
+              'nothing is uploaded.'
+              '${Platform.isWindows ? '\n\nWhen it opens, JW Fusion checks '
+                  'jwfusion.org for a newer version. Nothing about you or '
+                  'your backups is sent.' : ''}',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
