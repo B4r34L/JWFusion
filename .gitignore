@@ -56,3 +56,6 @@ outputs/
 # (release assets / GitHub Releases), not in git - Phase 3 removed ~56 MB.
 /Images/
 /windows/installer/output/
+
+# Local working copy nested inside the project folder; not part of this repo.
+JWFusion_Local/
