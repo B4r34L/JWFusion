@@ -1,11 +1,11 @@
 name: jw_fusion
 description: Merge multiple .jwlibrary backup files into one unified backup without losing data.
 publish_to: 'none'
-version: 0.4.1+9
+version: 0.4.2+10
 
 environment:
   sdk: ^3.13.0
-  flutter: '>=3.47.0'
+  flutter: '>=3.50.0'  # appBuildName/appBuildNumber in Settings
 
 dependencies:
   flutter:
@@ -33,6 +33,11 @@ dependencies:
 
   # Persists AppSettings (askUserOnConflict, deviceName) across app restarts
   shared_preferences: ^2.5.6
+
+  # Opens the update download in the browser. Only the Windows half of
+  # url_launcher, so the Android app doesn't gain anything it won't use.
+  url_launcher_platform_interface: ^2.3.2
+  url_launcher_windows: ^3.1.4
 
 dev_dependencies:
   flutter_test:
