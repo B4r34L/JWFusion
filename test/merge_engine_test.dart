@@ -1437,6 +1437,11 @@ void main() {
         expect(merged.count('Location'), 3);
         expect(merged.count('TagMap'), 3,
             reason: 'two shared favorites once each, plus the new one');
+        expect(
+            merged
+                .count('Location WHERE DocumentId IS NOT NULL'),
+            0,
+            reason: 'JW Library cannot remove a favorite on document 0');
         expect(report.warnings, isEmpty);
       });
 
@@ -1468,12 +1473,38 @@ void main() {
                 .rows('SELECT LocationId FROM TagMap ORDER BY LocationId;')
                 .map((r) => r['LocationId']),
             <int>[2, 3],
-            reason: 'the favorite added last is the one JW Library knows');
+            reason: 'the location without a document is the one JW Library '
+                'looks up');
         expect(merged.count('Location'), 2);
         expect(merged.row('SELECT LocationId FROM Note;')!['LocationId'], 2);
-        expect(report.warnings.single, contains('1 repeated favorite(s)'));
+        expect(report.warnings.single, contains('Repaired 1 favorite(s)'));
       });
     }
+
+    test('a favorite on the document 0 copy moves to the real one', () async {
+      // As found in a real backup: the favorite is only on the 0 copy, the
+      // other one has the lower id, and one video has no second copy.
+      final base = await fixture('base', lastModified: _baseDate).build((db) {
+        insert(db, 'Location', place(1, symbol: 'pk', type: 3, track: 4));
+        favorites(db, [
+          place(2, symbol: 'pk', type: 3, track: 4)..['DocumentId'] = 0,
+          place(3, symbol: 'pk', type: 3, track: 6)..['DocumentId'] = 0,
+        ]);
+      });
+      final older = await fixture('older').build((db) {});
+
+      final (report, merged) = await merge(<File>[base, older]);
+
+      expect(report.integrityOk, isTrue);
+      expect(
+          merged
+              .rows('SELECT LocationId, DocumentId FROM TagMap '
+                  'JOIN Location USING (LocationId) ORDER BY LocationId;')
+              .map((r) => (r['LocationId'], r['DocumentId'])),
+          <(int, Object?)>[(1, null), (3, null)]);
+      expect(merged.count('Location'), 2);
+      expect(report.warnings.single, contains('Repaired 2 favorite(s)'));
+    });
 
     test('bookmarks in the same slot both survive removing a repeat', () async {
       final base = await fixture('base', lastModified: _baseDate).build((db) {

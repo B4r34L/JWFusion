@@ -168,7 +168,7 @@ class JwMergeEngine {
       // Audit H2 (base side): media paths already in the base must not
       // point outside the archive either.
       _sanitizeBaseMediaPaths(out, report);
-      _removeRepeatedFavorites(out, report);
+      _repairFavorites(out, report);
       ctx = _MergeContext(out, outDir, report);
       ctx.loadBaseIndexes();
 
@@ -776,7 +776,7 @@ class JwMergeEngine {
     _mergeInputFields(ctx, src, locMap);
   }
 
-  // ---- Repeated favorites -----------------------------------------------
+  // ---- Favorites --------------------------------------------------------
 
   /// Every column that points at a Location.
   static const Map<String, List<String>> _locationReferences =
@@ -789,50 +789,60 @@ class JwMergeEngine {
     'PlaylistItemLocationMap': <String>['LocationId'],
   };
 
-  /// Earlier merges could store one publication as two locations, leaving
-  /// its favorite in the list twice. Joins such locations in the base again.
+  /// Repairs favorites that JW Library shows but cannot remove.
   ///
-  /// The favorite added last is kept: JW Library adds a new one when it does
-  /// not recognize the old one, so the last is the one it can remove.
+  /// Some backups write a missing document as 0 and others as NULL. Merges
+  /// up to 0.4.1 stored both, so one video became two locations, with the
+  /// favorite on the 0 one. JW Library looks up the NULL one, finds no
+  /// favorite there and only offers to add it again (seen in a real backup).
+  /// So locations that are the same place are joined, keeping the NULL one,
+  /// and a 0 that is left becomes NULL.
+  ///
   /// A record that cannot move without colliding with another stays where it
-  /// is, together with its location, so nothing but the repeat is removed.
-  void _removeRepeatedFavorites(Database db, MergeReport report) {
+  /// is, together with its location, so nothing but a repeat is removed.
+  void _repairFavorites(Database db, MergeReport report) {
     final tables = _tableNames(db);
-    if (!tables.contains('Location') ||
-        !tables.contains('TagMap') ||
-        !_columnNames(db, 'TagMap').contains('LocationId')) {
-      return;
-    }
+    if (!tables.contains('Location')) return;
     final references = <(String, String)>[
       for (final entry in _locationReferences.entries)
         if (tables.contains(entry.key))
-          for (final column in entry.value) (entry.key, column),
+          for (final column in entry.value)
+            if (_columnNames(db, entry.key).contains(column))
+              (entry.key, column),
     ];
+    final hasFavorites = references.contains(('TagMap', 'LocationId'));
+    int favoritesOn(String locations, [List<Object?> args = const <Object?>[]]) =>
+        hasFavorites
+            ? db.select('SELECT COUNT(*) AS c FROM TagMap WHERE LocationId IN '
+                '($locations);', args).first['c'] as int
+            : 0;
 
-    final sameLocation = <String, List<int>>{};
-    for (final row in db.select('SELECT * FROM Location;')) {
-      sameLocation
-          .putIfAbsent(_locationKey(row), () => <int>[])
-          .add(row['LocationId'] as int);
+    final samePlace = <String, List<Row>>{};
+    for (final row in db.select('SELECT * FROM Location ORDER BY LocationId;')) {
+      samePlace.putIfAbsent(_locationKey(row), () => <Row>[]).add(row);
     }
 
-    var removed = 0;
-    for (final ids in sameLocation.values.where((ids) => ids.length > 1)) {
-      final marks = List<String>.filled(ids.length, '?').join(', ');
-      final favorites = db.select(
-          'SELECT LocationId FROM TagMap WHERE LocationId IN ($marks) '
-          'ORDER BY TagMapId DESC;',
-          ids);
-      if (favorites.isEmpty) continue;
-      final keep = favorites.first['LocationId'] as int;
-      for (final id in ids.where((id) => id != keep)) {
+    var repaired = 0;
+    for (final rows in samePlace.values.where((rows) => rows.length > 1)) {
+      final kept = rows.firstWhere((row) => row['DocumentId'] == null,
+          orElse: () => rows.first);
+      final keep = kept['LocationId'] as int;
+      for (final row in rows.where((row) => !identical(row, kept))) {
+        final id = row['LocationId'] as int;
+        repaired += favoritesOn('?', <Object?>[id]);
+        db.execute(
+            'UPDATE Location SET Title = COALESCE(Title, ?) '
+            'WHERE LocationId = ?;',
+            <Object?>[row['Title'], keep]);
         for (final (table, column) in references) {
           db.execute('UPDATE OR IGNORE $table SET $column = ? '
               'WHERE $column = ?;', <Object?>[keep, id]);
         }
-        // Whatever is left has the same tag on the kept location already.
-        db.execute('DELETE FROM TagMap WHERE LocationId = ?;', <Object?>[id]);
-        removed += db.updatedRows;
+        if (hasFavorites) {
+          // Whatever is left has the same tag on the kept location already.
+          db.execute(
+              'DELETE FROM TagMap WHERE LocationId = ?;', <Object?>[id]);
+        }
         final inUse = references.any((reference) => db.select(
             'SELECT 1 FROM ${reference.$1} WHERE ${reference.$2} = ? LIMIT 1;',
             <Object?>[id]).isNotEmpty);
@@ -842,9 +852,13 @@ class JwMergeEngine {
         }
       }
     }
-    if (removed > 0) {
-      report.warnings.add('Removed $removed repeated favorite(s) from the '
-          'newest backup. Each publication is still in your favorites once.');
+
+    repaired +=
+        favoritesOn('SELECT LocationId FROM Location WHERE DocumentId = 0');
+    db.execute('UPDATE Location SET DocumentId = NULL WHERE DocumentId = 0;');
+    if (repaired > 0) {
+      report.warnings.add('Repaired $repaired favorite(s) from the newest '
+          'backup that JW Library may not have let you remove.');
     }
   }
 
@@ -888,7 +902,8 @@ class JwMergeEngine {
             newId,
             row['BookNumber'],
             row['ChapterNumber'],
-            row['DocumentId'],
+            // JW Library looks favorites up with NULL, not 0.
+            _zeroToNull(row['DocumentId']),
             row['Track'],
             row['IssueTagNumber'],
             row['KeySymbol'],
