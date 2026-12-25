@@ -279,7 +279,7 @@ class _IdleView extends StatelessWidget {
                   .headlineMedium
                   ?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
-          Text('Combine your backups into one - nothing gets lost.',
+          Text('Combine your backups into one.',
               style: Theme.of(context)
                   .textTheme
                   .bodyLarge

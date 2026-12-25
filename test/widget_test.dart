@@ -23,6 +23,8 @@ void main() {
     // The app bar title and the idle screen headline both read "JW Fusion".
     expect(find.text('JW Fusion'), findsNWidgets(2));
 
+    expect(find.text('Combine your backups into one.'), findsOneWidget);
+
     // No files selected yet, so the empty-state hint is showing ...
     expect(
       find.text('Add two or more backups to get started.'),
