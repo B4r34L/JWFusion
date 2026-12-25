@@ -1372,4 +1372,128 @@ void main() {
       expect(report.warnings.join('\n'), contains('Recovered 1 media'));
     });
   });
+
+  group('favorites', () {
+    /// A publication, video or other place a favorite can point at.
+    Map<String, Object?> place(int id,
+            {int? zero, String symbol = 'nwtsty', int type = 1, int? track}) =>
+        locationRow(id,
+            book: zero,
+            chapter: zero,
+            documentId: zero,
+            keySymbol: symbol,
+            type: type,
+            track: track);
+
+    void favorites(Database db, List<Map<String, Object?>> places) {
+      insert(db, 'Tag',
+          <String, Object?>{'TagId': 1, 'Type': 0, 'Name': 'Favorite'});
+      for (final (i, row) in places.indexed) {
+        insert(db, 'Location', row);
+        insert(db, 'TagMap', <String, Object?>{
+          'TagMapId': i + 1,
+          'LocationId': row['LocationId'],
+          'TagId': 1,
+          'Position': i,
+        });
+      }
+    }
+
+    for (final layout in LocationLayout.values) {
+      Future<File> backup(String name, String date,
+              void Function(Database db) populate) =>
+          BackupFixture(tempDir, name,
+                  lastModified: date,
+                  schemaVersion: layout == LocationLayout.v16 ? 16 : 14,
+                  locationLayout: layout)
+              .build((db) => populate(db));
+
+      // Schema 14 has no Specialty/Edition columns.
+      Map<String, Object?> fit(Map<String, Object?> row) =>
+          layout == LocationLayout.v14
+              ? (<String, Object?>{...row}
+                ..remove('Specialty')
+                ..remove('Edition'))
+              : row;
+
+      test('NULL and 0 are one publication (${layout.name})', () async {
+        final base = await backup('base', _baseDate, (db) {
+          favorites(db, [
+            fit(place(1)),
+            fit(place(2, symbol: 'pk', type: 2, track: 1)),
+          ]);
+        });
+        final older = await backup('older', _olderDate, (db) {
+          favorites(db, [
+            fit(place(1, symbol: 'nwt', zero: 0)),
+            fit(place(2, symbol: 'pk', type: 2, track: 1, zero: 0)),
+            fit(place(3, zero: 0)),
+          ]);
+        });
+
+        final (report, merged) = await merge(<File>[base, older]);
+
+        expect(report.integrityOk, isTrue);
+        expect(merged.count('Location'), 3);
+        expect(merged.count('TagMap'), 3,
+            reason: 'two shared favorites once each, plus the new one');
+        expect(report.warnings, isEmpty);
+      });
+
+      test('a repeat already in the newest backup is removed (${layout.name})',
+          () async {
+        final base = await backup('base', _baseDate, (db) {
+          favorites(db, [
+            fit(place(1, zero: 0)),
+            fit(place(2)),
+            fit(place(3, symbol: 'w')),
+          ]);
+          insert(db, 'Note', <String, Object?>{
+            'NoteId': 1,
+            'Guid': 'moves-along',
+            'LocationId': 1,
+            'LastModified': _baseDate,
+            'Created': _baseDate,
+          });
+        });
+        final older = await backup('older', _olderDate, (db) {
+          favorites(db, [fit(place(1, zero: 0))]);
+        });
+
+        final (report, merged) = await merge(<File>[base, older]);
+
+        expect(report.integrityOk, isTrue);
+        expect(
+            merged
+                .rows('SELECT LocationId FROM TagMap ORDER BY LocationId;')
+                .map((r) => r['LocationId']),
+            <int>[2, 3],
+            reason: 'the favorite added last is the one JW Library knows');
+        expect(merged.count('Location'), 2);
+        expect(merged.row('SELECT LocationId FROM Note;')!['LocationId'], 2);
+        expect(report.warnings.single, contains('1 repeated favorite(s)'));
+      });
+    }
+
+    test('bookmarks in the same slot both survive removing a repeat', () async {
+      final base = await fixture('base', lastModified: _baseDate).build((db) {
+        favorites(db, [place(1, zero: 0), place(2)]);
+        for (final id in <int>[1, 2]) {
+          insert(db, 'Bookmark', <String, Object?>{
+            'BookmarkId': id,
+            'LocationId': id,
+            'PublicationLocationId': id,
+            'Slot': 0,
+          });
+        }
+      });
+      final older = await fixture('older').build((db) {});
+
+      final (report, merged) = await merge(<File>[base, older]);
+
+      expect(report.integrityOk, isTrue);
+      expect(merged.count('TagMap'), 1);
+      expect(merged.count('Bookmark'), 2);
+    });
+  });
 }

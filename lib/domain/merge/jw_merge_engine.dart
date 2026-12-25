@@ -168,6 +168,7 @@ class JwMergeEngine {
       // Audit H2 (base side): media paths already in the base must not
       // point outside the archive either.
       _sanitizeBaseMediaPaths(out, report);
+      _removeRepeatedFavorites(out, report);
       ctx = _MergeContext(out, outDir, report);
       ctx.loadBaseIndexes();
 
@@ -775,6 +776,78 @@ class JwMergeEngine {
     _mergeInputFields(ctx, src, locMap);
   }
 
+  // ---- Repeated favorites -----------------------------------------------
+
+  /// Every column that points at a Location.
+  static const Map<String, List<String>> _locationReferences =
+      <String, List<String>>{
+    'UserMark': <String>['LocationId'],
+    'Note': <String>['LocationId'],
+    'Bookmark': <String>['LocationId', 'PublicationLocationId'],
+    'InputField': <String>['LocationId'],
+    'TagMap': <String>['LocationId'],
+    'PlaylistItemLocationMap': <String>['LocationId'],
+  };
+
+  /// Earlier merges could store one publication as two locations, leaving
+  /// its favorite in the list twice. Joins such locations in the base again.
+  ///
+  /// The favorite added last is kept: JW Library adds a new one when it does
+  /// not recognize the old one, so the last is the one it can remove.
+  /// A record that cannot move without colliding with another stays where it
+  /// is, together with its location, so nothing but the repeat is removed.
+  void _removeRepeatedFavorites(Database db, MergeReport report) {
+    final tables = _tableNames(db);
+    if (!tables.contains('Location') ||
+        !tables.contains('TagMap') ||
+        !_columnNames(db, 'TagMap').contains('LocationId')) {
+      return;
+    }
+    final references = <(String, String)>[
+      for (final entry in _locationReferences.entries)
+        if (tables.contains(entry.key))
+          for (final column in entry.value) (entry.key, column),
+    ];
+
+    final sameLocation = <String, List<int>>{};
+    for (final row in db.select('SELECT * FROM Location;')) {
+      sameLocation
+          .putIfAbsent(_locationKey(row), () => <int>[])
+          .add(row['LocationId'] as int);
+    }
+
+    var removed = 0;
+    for (final ids in sameLocation.values.where((ids) => ids.length > 1)) {
+      final marks = List<String>.filled(ids.length, '?').join(', ');
+      final favorites = db.select(
+          'SELECT LocationId FROM TagMap WHERE LocationId IN ($marks) '
+          'ORDER BY TagMapId DESC;',
+          ids);
+      if (favorites.isEmpty) continue;
+      final keep = favorites.first['LocationId'] as int;
+      for (final id in ids.where((id) => id != keep)) {
+        for (final (table, column) in references) {
+          db.execute('UPDATE OR IGNORE $table SET $column = ? '
+              'WHERE $column = ?;', <Object?>[keep, id]);
+        }
+        // Whatever is left has the same tag on the kept location already.
+        db.execute('DELETE FROM TagMap WHERE LocationId = ?;', <Object?>[id]);
+        removed += db.updatedRows;
+        final inUse = references.any((reference) => db.select(
+            'SELECT 1 FROM ${reference.$1} WHERE ${reference.$2} = ? LIMIT 1;',
+            <Object?>[id]).isNotEmpty);
+        if (!inUse) {
+          db.execute(
+              'DELETE FROM Location WHERE LocationId = ?;', <Object?>[id]);
+        }
+      }
+    }
+    if (removed > 0) {
+      report.warnings.add('Removed $removed repeated favorite(s) from the '
+          'newest backup. Each publication is still in your favorites once.');
+    }
+  }
+
   // ---- Location ---------------------------------------------------------
 
   Map<int, int> _mergeLocations(_MergeContext ctx, _Source src) {
@@ -858,12 +931,18 @@ class JwMergeEngine {
     return map;
   }
 
+  /// What makes two Location rows the same place. JW Library's own CHECK
+  /// rules read 0 as "none" for a book, chapter or document, and backups
+  /// use NULL and 0 interchangeably there. Its UNIQUE rules don't catch the
+  /// mix, so without this one publication became two locations, and a
+  /// favorite on it showed up twice. MepsLanguage 0 is English and Track 0
+  /// may be real, so those are compared as they are.
   static String _locationKey(Row row) => <Object?>[
-        row['BookNumber'],
-        row['ChapterNumber'],
-        row['DocumentId'],
+        _zeroToNull(row['BookNumber']),
+        _zeroToNull(row['ChapterNumber']),
+        _zeroToNull(row['DocumentId']),
         row['Track'],
-        row['IssueTagNumber'],
+        _zeroToNull(row['IssueTagNumber']),
         row['KeySymbol'],
         row['MepsLanguage'],
         row['Type'],
@@ -872,6 +951,8 @@ class JwMergeEngine {
         _editionValue(row, 'Specialty'),
         _editionValue(row, 'Edition'),
       ].map((v) => v?.toString() ?? '\u0000').join('\u0001');
+
+  static Object? _zeroToNull(Object? value) => value == 0 ? null : value;
 
   /// Reads [column] from [row], returning null when an older schema
   /// does not have that column at all.

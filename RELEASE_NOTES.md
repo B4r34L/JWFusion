@@ -7,6 +7,7 @@ per-language limit on the release notes field).
 ## 0.4.2+10 — Pending release (build 10)
 
 • New: see which version you have at the top of Settings. Tap it to copy.
+• Fixed: a merge could put the same item in your JW Library favorites twice
 
 ## 0.4.1+9 — Submitted to production Dec 24, 2026 (build 9)
 
