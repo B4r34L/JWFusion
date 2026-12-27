@@ -47,6 +47,7 @@ void main() {
 
     Future<String?> check({
       bool isWindows = true,
+      bool storeBuild = false,
       String? installed = '0.4.2',
       Duration timeout = const Duration(seconds: 10),
     }) =>
@@ -54,6 +55,7 @@ void main() {
         HttpOverrides.runZoned(
           () => checkForWindowsUpdate(
             isWindows: isWindows,
+            storeBuild: storeBuild,
             installedVersion: installed,
             url: url,
             timeout: timeout,
@@ -90,6 +92,12 @@ void main() {
     test('never goes online outside Windows', () async {
       answer = (r) => r.write('{"version": "0.4.3"}');
       expect(await check(isWindows: false), isNull);
+      expect(requests, isEmpty);
+    });
+
+    test('never goes online in the Microsoft Store build', () async {
+      answer = (r) => r.write('{"version": "0.4.3"}');
+      expect(await check(storeBuild: true), isNull);
       expect(requests, isEmpty);
     });
 

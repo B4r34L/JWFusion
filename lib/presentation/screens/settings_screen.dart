@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../domain/settings/app_settings.dart';
+import '../../infrastructure/platform/windows_update.dart';
 import 'walkthrough_screen.dart';
 
 /// Simple settings screen. Exposes the app's user-facing preferences:
@@ -101,7 +102,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'Tract Society of Pennsylvania. "JW Library" is their '
               'trademark. All merging happens locally on this device - '
               'nothing is uploaded.'
-              '${Platform.isWindows ? '\n\nWhen it opens, JW Fusion checks '
+              '${Platform.isWindows && !isStoreBuild ? '\n\nWhen it opens, JW Fusion checks '
                   'jwfusion.org for a newer version. Nothing about you or '
                   'your backups is sent.' : ''}',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
