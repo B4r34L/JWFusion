@@ -92,6 +92,8 @@ flutter {
 }
 
 dependencies {
+    // FileProvider, for sharing the merged backup (see "shareFile").
+    implementation("androidx.core:core:1.13.1")
     // Google Play's In-App Review card (see MainActivity's "requestReview").
     // The Play Store app does the networking; JW Fusion itself still has no
     // INTERNET permission.

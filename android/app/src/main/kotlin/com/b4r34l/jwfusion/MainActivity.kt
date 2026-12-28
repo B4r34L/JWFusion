@@ -1,15 +1,23 @@
 package com.b4r34l.jwfusion
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.provider.DocumentsContract
+import androidx.core.content.FileProvider
 import com.google.android.play.core.review.ReviewManagerFactory
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingBytes: ByteArray? = null
+    private var downloadsPickRequest: Int? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -44,6 +52,18 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "shareFile" -> try {
+                        shareFile(call.argument<String>("path")!!)
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("share_failed", e.message, null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, REVIEW_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -54,6 +74,53 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /**
+     * Starts the first backup pick in Downloads, where most backups land.
+     *
+     * Every pick is started by the file_picker plugin, which has no way to
+     * set a starting folder on Android, so it is added on the way through.
+     * After one successful pick Android itself reopens the folder last used,
+     * which suits people who keep their backups somewhere else.
+     */
+    @Deprecated("Deprecated in Java")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        if (intent.action == Intent.ACTION_OPEN_DOCUMENT &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !pickPrefs().getBoolean(KEY_HAS_PICKED, false)
+        ) {
+            intent.putExtra(
+                DocumentsContract.EXTRA_INITIAL_URI,
+                DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents", "primary:Download"
+                )
+            )
+            downloadsPickRequest = requestCode
+        }
+        @Suppress("DEPRECATION")
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
+    private fun pickPrefs() = getSharedPreferences("backup_picker", Context.MODE_PRIVATE)
+
+    /**
+     * Opens Android's share sheet with a copy of the merged backup. Only the
+     * share folder is visible to the provider (res/xml/share_paths.xml), and
+     * it only ever holds the last backup shared.
+     */
+    private fun shareFile(path: String) {
+        val folder = File(cacheDir, "share")
+        folder.deleteRecursively()
+        val copy = File(path).copyTo(File(folder, File(path).name))
+        val uri = FileProvider.getUriForFile(this, "$packageName.share", copy)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(copy.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(send, null))
     }
 
     /**
@@ -73,6 +140,12 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == downloadsPickRequest) {
+            downloadsPickRequest = null
+            if (resultCode == Activity.RESULT_OK) {
+                pickPrefs().edit().putBoolean(KEY_HAS_PICKED, true).apply()
+            }
+        }
         if (requestCode != REQUEST_CREATE_DOCUMENT) return
         val result = pendingResult ?: return
         val bytes = pendingBytes
@@ -99,6 +172,8 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "com.b4r34l.jwfusion/save_file"
+        private const val SHARE_CHANNEL = "com.b4r34l.jwfusion/share_file"
+        private const val KEY_HAS_PICKED = "hasPicked"
         private const val REVIEW_CHANNEL = "com.b4r34l.jwfusion/review"
         private const val REQUEST_CREATE_DOCUMENT = 0x4A57
     }

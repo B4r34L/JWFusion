@@ -9,7 +9,9 @@ import 'package:path/path.dart' as p;
 import '../../domain/merge/jw_merge_engine.dart';
 import '../../domain/merge/merge_report.dart';
 import '../../domain/merge/newer_schema_exception.dart';
+import '../../infrastructure/archive/backup_details.dart';
 import '../../infrastructure/platform/backup_io.dart';
+import '../../infrastructure/platform/share_backup.dart';
 
 /// UI states of the dashboard.
 enum MergePhase { idle, processing, success, failure }
@@ -41,6 +43,12 @@ class MergeController extends ChangeNotifier {
   /// since it copies the picked document into a fresh cache file per pick
   /// rather than returning a stable path. Comparing paths alone missed this.
   final Map<String, String> _pathHashCache = {};
+
+  final Map<String, BackupDetails> _details = {};
+
+  /// Date and device stated inside the backup at [path].
+  BackupDetails detailsOf(String path) =>
+      _details[path] ?? const BackupDetails();
 
   bool get canMerge =>
       selectedFiles.length >= 2 && phase != MergePhase.processing;
@@ -114,6 +122,7 @@ class MergeController extends ChangeNotifier {
         continue;
       }
       _pathHashCache[path] = probe.hash;
+      _details[path] = probe.details;
       selectedFiles.add(path);
       added = true;
     }
@@ -155,7 +164,12 @@ class MergeController extends ChangeNotifier {
           bytes[0] == 0x50 && // P
           bytes[1] == 0x4B && // K
           (bytes[2] == 0x03 || bytes[2] == 0x05 || bytes[2] == 0x07);
-      return _FileProbe(hash: hash, looksLikeZip: looksLikeZip);
+      return _FileProbe(
+        hash: hash,
+        looksLikeZip: looksLikeZip,
+        details:
+            looksLikeZip ? BackupDetails.read(bytes) : const BackupDetails(),
+      );
     } on Object {
       return null;
     }
@@ -170,6 +184,7 @@ class MergeController extends ChangeNotifier {
   void removeFile(String path) {
     selectedFiles.remove(path);
     _pathHashCache.remove(path);
+    _details.remove(path);
     notifyListeners();
   }
 
@@ -294,6 +309,12 @@ class MergeController extends ChangeNotifier {
     }
   }
 
+  /// Offers the merged backup to another app or device (Android).
+  Future<bool> shareResult() async {
+    final tempPath = _mergedTempPath;
+    return canSaveResult && tempPath != null && await shareBackup(tempPath);
+  }
+
   @override
   void dispose() {
     _isolate?.kill(priority: Isolate.immediate);
@@ -305,6 +326,7 @@ class MergeController extends ChangeNotifier {
     phase = MergePhase.idle;
     selectedFiles.clear();
     _pathHashCache.clear();
+    _details.clear();
     progress = 0;
     progressMessage = '';
     report = null;
@@ -380,9 +402,14 @@ class _MergeErrorMsg {
 /// Result of [MergeController._probeFile]: a content hash plus a cheap
 /// structural validity check, read together in one file pass.
 class _FileProbe {
-  const _FileProbe({required this.hash, required this.looksLikeZip});
+  const _FileProbe({
+    required this.hash,
+    required this.looksLikeZip,
+    required this.details,
+  });
   final String hash;
   final bool looksLikeZip;
+  final BackupDetails details;
 }
 
 Future<void> _mergeIsolateEntry(_MergeRequest request) async {
