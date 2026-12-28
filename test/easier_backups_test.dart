@@ -17,6 +17,8 @@ import 'package:jw_fusion/presentation/screens/explore_screen.dart';
 import 'package:jw_fusion/presentation/state/merge_controller.dart';
 import 'package:jw_fusion/presentation/widgets/find_backup_help.dart';
 import 'package:path/path.dart' as p;
+import 'package:url_launcher_platform_interface/link.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 Uint8List _zip(String name, String content) {
   final bytes = utf8.encode(content);
@@ -29,6 +31,19 @@ Uint8List _backup(String date, String device) => _zip(
     json.encode({
       'userDataBackup': {'lastModifiedDate': date, 'deviceName': device}
     }));
+
+class _FakeLauncher extends UrlLauncherPlatform {
+  final List<String> opened = <String>[];
+
+  @override
+  LinkDelegate? get linkDelegate => null;
+
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    opened.add(url);
+    return true;
+  }
+}
 
 void main() {
   final messenger =
@@ -157,5 +172,26 @@ void main() {
     messenger.setMockMethodCallHandler(
         shareChannel, (call) async => throw PlatformException(code: 'boom'));
     expect(await shareBackup('/x/merged.jwlibrary'), isFalse);
+  });
+
+  test('a comma without a space never reaches Explorer, which misreads it',
+      () async {
+    final original = UrlLauncherPlatform.instance;
+    addTearDown(() => UrlLauncherPlatform.instance = original);
+    final launcher = _FakeLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    final started = <List<String>>[];
+    Future<void> show(String path) => showInFolder(path,
+        start: (executable, arguments) async => started.add(arguments));
+
+    await show(r'C:\Test, backups\merged.jwlibrary');
+    expect(started, [
+      ['/select,', r'C:\Test, backups\merged.jwlibrary']
+    ]);
+    expect(launcher.opened, isEmpty);
+
+    await show(r'C:\comma,only\merged.jwlibrary');
+    expect(started, hasLength(1));
+    expect(launcher.opened, ['file:///C:/comma,only/']);
   });
 }

@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 @visibleForTesting
 const MethodChannel shareChannel =
@@ -20,9 +22,22 @@ Future<bool> shareBackup(String path) async {
 
 /// Opens the folder holding [path] in File Explorer, with the file selected.
 /// Windows only.
-Future<void> showInFolder(String path) async {
+Future<void> showInFolder(
+  String path, {
+  @visibleForTesting
+  Future<Object?> Function(String, List<String>) start = Process.start,
+}) async {
   try {
-    await Process.start('explorer.exe', ['/select,', path]);
+    // Explorer splits its arguments at commas unless they are quoted, and
+    // Dart only quotes one that contains a space. For the rare path with a
+    // comma and no space, open the folder without selecting the file.
+    if (path.contains(',') && !path.contains(' ')) {
+      await UrlLauncherPlatform.instance.launchUrl(
+          Uri.directory(p.windows.dirname(path), windows: true).toString(),
+          const LaunchOptions());
+    } else {
+      await start('explorer.exe', ['/select,', path]);
+    }
   } on Object {
     // The saved location is on screen either way.
   }
