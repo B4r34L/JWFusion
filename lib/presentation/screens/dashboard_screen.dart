@@ -7,8 +7,11 @@ import 'package:path/path.dart' as p;
 
 import '../../domain/merge/merge_report.dart';
 import '../../infrastructure/platform/play_review.dart';
+import '../../infrastructure/platform/share_backup.dart';
 import '../../infrastructure/platform/windows_update.dart';
 import '../state/merge_controller.dart';
+import '../widgets/find_backup_help.dart';
+import '../widgets/numbered_steps.dart';
 import '../widgets/update_card.dart';
 import 'explore_screen.dart';
 import 'settings_screen.dart';
@@ -255,17 +258,24 @@ class _IdleView extends StatelessWidget {
   final String? updateVersion;
   final VoidCallback onDismissUpdate;
 
-  /// Path of the selected file with the latest modified time, or null if
-  /// there aren't at least two files or none of their timestamps could be
-  /// read. The merge engine keeps whichever record is newest across all
+  /// When the backup at [path] was last changed. The date inside the backup
+  /// comes first, as in the merge engine. The file's own date only stands in
+  /// for it on desktop: on phones it is the moment the file was picked.
+  DateTime? _dateOf(String path) =>
+      controller.detailsOf(path).date?.toLocal() ??
+      (_pathIsUsefulHere ? _modifiedTimeOrNull(path) : null);
+
+  /// Path of the selected file with the latest date, or null if there aren't
+  /// at least two files or any date is unknown, because then the newest one
+  /// can't be told for sure. The merge engine keeps whichever record is newest across all
   /// selected backups, so surfacing which *file* is newest here removes
   /// the guesswork of an otherwise invisible rule.
   String? _newestPath() {
     String? newestPath;
     DateTime? newestTime;
     for (final path in controller.selectedFiles) {
-      final modified = _modifiedTimeOrNull(path);
-      if (modified == null) continue;
+      final modified = _dateOf(path);
+      if (modified == null) return null;
       if (newestTime == null || modified.isAfter(newestTime)) {
         newestTime = modified;
         newestPath = path;
@@ -354,7 +364,9 @@ class _IdleView extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
+          const FindBackupHelp(),
+          const SizedBox(height: 8),
           // Selected files list - sized to its own content (not Expanded)
           // since the outer SingleChildScrollView owns scrolling now.
           if (controller.selectedFiles.isEmpty)
@@ -377,7 +389,10 @@ class _IdleView extends StatelessWidget {
               separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final path = controller.selectedFiles[index];
-                final modified = _modifiedTimeOrNull(path);
+                final details = [
+                  if (_dateOf(path) case final date?) _friendlyDate(date),
+                  ?controller.detailsOf(path).deviceName,
+                ].join(' \u00b7 ');
                 final isNewest = path == newestPath;
                 return Card(
                   elevation: 0,
@@ -414,7 +429,9 @@ class _IdleView extends StatelessWidget {
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (modified != null) Text(_friendlyDate(modified)),
+                        if (details.isNotEmpty)
+                          Text(details,
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
                         if (_pathIsUsefulHere)
                           Text(p.dirname(path),
                               maxLines: 1,
@@ -682,6 +699,12 @@ class _SuccessView extends StatelessWidget {
           Text(_friendlySavedLocation(saved),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium),
+          const SizedBox(height: 20),
+          NextSteps(
+            onShare: Platform.isAndroid ? controller.shareResult : null,
+            onShowInFolder:
+                Platform.isWindows ? () => showInFolder(saved) : null,
+          ),
         ],
         const SizedBox(height: 12),
         TextButton(
@@ -690,6 +713,88 @@ class _SuccessView extends StatelessWidget {
         ),
       ],
         ),
+      ),
+    );
+  }
+}
+
+/// What to do with the merged backup once it is saved.
+@visibleForTesting
+class NextSteps extends StatelessWidget {
+  const NextSteps({super.key, this.onShare, this.onShowInFolder});
+
+  /// Sends the backup to another device. Null hides the button.
+  final Future<bool> Function()? onShare;
+
+  /// Shows the saved file in its folder. Null hides the button.
+  final VoidCallback? onShowInFolder;
+
+  Future<void> _share(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (await onShare!()) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(
+          content: Text("Sharing didn't open. Your backup is still saved on "
+              'this device.')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final buttonStyle = FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(56),
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)));
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('What to do next',
+              style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          const NumberedSteps([
+            'Open *JW Library* on this device.',
+            'Choose *Personal Study*, then *Backup and Restore*.',
+            'Choose *Restore a Backup* and pick the file you just saved.',
+            'Send the same file to your other devices and restore it there '
+                'too. Then they all match.',
+          ]),
+          const SizedBox(height: 8),
+          Text(
+            'Restoring replaces what is in JW Library now. If you added '
+            'anything since you made your backups, make a new backup and '
+            'merge again first.',
+            style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          if (onShare != null) ...[
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () => _share(context),
+              icon: const Icon(Icons.share),
+              label: const Text('Send to another device',
+                  style: TextStyle(fontSize: 18)),
+              style: buttonStyle,
+            ),
+          ],
+          if (onShowInFolder != null) ...[
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: onShowInFolder,
+              icon: const Icon(Icons.folder_open),
+              label: const Text('Show the file in its folder',
+                  style: TextStyle(fontSize: 18)),
+              style: buttonStyle,
+            ),
+          ],
+        ],
       ),
     );
   }

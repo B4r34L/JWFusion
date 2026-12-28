@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../domain/explore/note_entry.dart';
 import '../state/explore_controller.dart';
+import '../widgets/find_backup_help.dart';
 import '../widgets/highlighted_text.dart';
 
 /// Read-only companion to the dashboard's merge flow: load one backup,
@@ -95,8 +96,9 @@ class _IdleView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
       children: [
         Text('Browse a backup without merging it',
             textAlign: TextAlign.center,
@@ -149,7 +151,11 @@ class _IdleView extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(height: 8),
+        const FindBackupHelp(),
       ],
+        ),
+      ),
     );
   }
 }
