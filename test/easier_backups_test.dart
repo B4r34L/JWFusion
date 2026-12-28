@@ -123,7 +123,8 @@ void main() {
   testWidgets('Merge stays in view with files added', (tester) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1;
-    // The Windows app's starting size, then a phone held sideways.
+    // The Windows app's starting size, where two backups show in full, then
+    // a phone held sideways.
     for (final size in const [Size(1264, 681), Size(740, 340)]) {
       tester.view.physicalSize = size;
       final controller = MergeController();
@@ -132,10 +133,36 @@ void main() {
       await tester.pumpWidget(MaterialApp(
           home: DashboardScreen(key: UniqueKey(), controller: controller)));
       expect(find.text('Merge 3 Backups').hitTestable(), findsOneWidget);
+      if (size.height > 600) {
+        expect(find.text('b.jwlibrary').hitTestable(), findsOneWidget);
+      }
       await tester.ensureVisible(find.text('c.jwlibrary'));
       await tester.pumpAndSettle();
       expect(find.text('c.jwlibrary').hitTestable(), findsOneWidget);
     }
+  });
+
+  testWidgets('the add card shrinks once there are files, and still adds more',
+      (tester) async {
+    final controller = MergeController();
+    await tester
+        .pumpWidget(MaterialApp(home: DashboardScreen(controller: controller)));
+    final card = find.ancestor(
+        of: find.byIcon(Icons.add_circle_outline),
+        matching: find.byType(InkWell));
+    final full = tester.getSize(card).height;
+
+    controller
+      ..selectedFiles.add('a.jwlibrary')
+      ..notifyListeners();
+    await tester.pump();
+    expect(find.text('Add more backup files'), findsOneWidget);
+    expect(tester.getSize(card).height, lessThan(full / 2));
+    expect(tester.widget<InkWell>(card).onTap, isNotNull);
+
+    controller.removeFile('a.jwlibrary');
+    await tester.pump();
+    expect(tester.getSize(card).height, full);
   });
 
   testWidgets('screen readers hear the big file cards as buttons',

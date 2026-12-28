@@ -297,6 +297,7 @@ class _IdleView extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final newestPath = _newestPath();
     final isMobile = Platform.isAndroid || Platform.isIOS;
+    final hasFiles = controller.selectedFiles.isNotEmpty;
 
     // Everything above the Merge button scrolls, so all of it stays reachable
     // in a short window or on a phone held sideways. The button itself stays
@@ -335,34 +336,57 @@ class _IdleView extends StatelessWidget {
                       onTap: controller.addFiles,
                       child: Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.symmetric(vertical: 40),
+                        padding: EdgeInsets.symmetric(
+                            horizontal: 16, vertical: hasFiles ? 14 : 40),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
                               color: scheme.primary.withValues(alpha: 0.45),
                               width: 2),
                         ),
-                        child: Column(
-                          children: [
-                            Icon(Icons.add_circle_outline,
-                                size: 56, color: scheme.primary),
-                            const SizedBox(height: 12),
-                            Text(
-                                isMobile
-                                    ? 'Tap to add your backup files'
-                                    : 'Click to add your backup files',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleLarge
-                                    ?.copyWith(fontWeight: FontWeight.w600)),
-                            const SizedBox(height: 4),
-                            Text('.jwlibrary files',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodyMedium
-                                    ?.copyWith(color: scheme.onSurfaceVariant)),
-                          ],
-                        ),
+                        // Small once files are added, to leave the room to
+                        // the list below.
+                        child: hasFiles
+                            ? Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.add_circle_outline,
+                                      size: 28, color: scheme.primary),
+                                  const SizedBox(width: 12),
+                                  Flexible(
+                                    child: Text('Add more backup files',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium
+                                            ?.copyWith(
+                                                fontWeight: FontWeight.w600)),
+                                  ),
+                                ],
+                              )
+                            : Column(
+                                children: [
+                                  Icon(Icons.add_circle_outline,
+                                      size: 56, color: scheme.primary),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                      isMobile
+                                          ? 'Tap to add your backup files'
+                                          : 'Click to add your backup files',
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleLarge
+                                          ?.copyWith(
+                                              fontWeight: FontWeight.w600)),
+                                  const SizedBox(height: 4),
+                                  Text('.jwlibrary files',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(
+                                              color: scheme.onSurfaceVariant)),
+                                ],
+                              ),
                       ),
                     ),
                   ),
