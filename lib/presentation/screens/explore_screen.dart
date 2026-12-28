@@ -120,33 +120,36 @@ class _IdleView extends StatelessWidget {
         Material(
           color: scheme.primaryContainer.withValues(alpha: 0.35),
           borderRadius: BorderRadius.circular(20),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: controller.pickAndLoadBackup,
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 40),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                    color: scheme.primary.withValues(alpha: 0.45), width: 2),
-              ),
-              child: Column(
-                children: [
-                  Icon(Icons.search, size: 56, color: scheme.primary),
-                  const SizedBox(height: 12),
-                  Text('Select Backup File',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 4),
-                  Text('.jwlibrary files',
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodyMedium
-                          ?.copyWith(color: scheme.onSurfaceVariant)),
-                ],
+          child: Semantics(
+            button: true,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: controller.pickAndLoadBackup,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 40),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                      color: scheme.primary.withValues(alpha: 0.45), width: 2),
+                ),
+                child: Column(
+                  children: [
+                    Icon(Icons.search, size: 56, color: scheme.primary),
+                    const SizedBox(height: 12),
+                    Text('Select Backup File',
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 4),
+                    Text('.jwlibrary files',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(color: scheme.onSurfaceVariant)),
+                  ],
+                ),
               ),
             ),
           ),

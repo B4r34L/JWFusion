@@ -120,6 +120,36 @@ void main() {
     expect(find.text('Find your backup'), findsNothing);
   });
 
+  testWidgets('Merge stays in view with files added', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    // The Windows app's starting size, then a phone held sideways.
+    for (final size in const [Size(1264, 681), Size(740, 340)]) {
+      tester.view.physicalSize = size;
+      final controller = MergeController();
+      controller.selectedFiles
+          .addAll(['a.jwlibrary', 'b.jwlibrary', 'c.jwlibrary']);
+      await tester.pumpWidget(MaterialApp(
+          home: DashboardScreen(key: UniqueKey(), controller: controller)));
+      expect(find.text('Merge 3 Backups').hitTestable(), findsOneWidget);
+      await tester.ensureVisible(find.text('c.jwlibrary'));
+      await tester.pumpAndSettle();
+      expect(find.text('c.jwlibrary').hitTestable(), findsOneWidget);
+    }
+  });
+
+  testWidgets('screen readers hear the big file cards as buttons',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(const MaterialApp(home: DashboardScreen()));
+    expect(tester.getSemantics(find.text('.jwlibrary files')),
+        isSemantics(isButton: true, hasTapAction: true));
+    await tester.pumpWidget(const MaterialApp(home: ExploreScreen()));
+    expect(tester.getSemantics(find.text('.jwlibrary files')),
+        isSemantics(isButton: true, hasTapAction: true));
+    semantics.dispose();
+  });
+
   testWidgets('Explore still fits a phone held sideways', (tester) async {
     tester.view
       ..physicalSize = const Size(640, 320)

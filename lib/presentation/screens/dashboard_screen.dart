@@ -298,183 +298,189 @@ class _IdleView extends StatelessWidget {
     final newestPath = _newestPath();
     final isMobile = Platform.isAndroid || Platform.isIOS;
 
-    // The whole screen scrolls now, rather than relying on a rigid
-    // Expanded() file list inside a fixed-height Column: in landscape (much
-    // less vertical space), that fixed layout was silently squeezing the
-    // file list and Merge button out of existence instead of scrolling to
-    // reach them. A SingleChildScrollView guarantees every element stays
-    // reachable in any orientation or window size.
-    return SingleChildScrollView(
-      child: Column(
-        children: [
-          if (updateVersion case final version?) ...[
-            UpdateCard(version: version, onDismiss: onDismissUpdate),
-            const SizedBox(height: 16),
-          ],
-          const SizedBox(height: 8),
-          Text('JW Fusion',
-              style: Theme.of(context)
-                  .textTheme
-                  .headlineMedium
-                  ?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          Text('Combine your backups into one.',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyLarge
-                  ?.copyWith(color: scheme.onSurfaceVariant)),
-          const SizedBox(height: 24),
-          // Big, obvious selection card.
-          Material(
-            color: scheme.primaryContainer.withValues(alpha: 0.35),
-            borderRadius: BorderRadius.circular(20),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: controller.addFiles,
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 40),
-                decoration: BoxDecoration(
+    // Everything above the Merge button scrolls, so all of it stays reachable
+    // in a short window or on a phone held sideways. The button itself stays
+    // in view: below the edge, adding files looks as if nothing happened.
+    return Column(
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(
+              children: [
+                if (updateVersion case final version?) ...[
+                  UpdateCard(version: version, onDismiss: onDismissUpdate),
+                  const SizedBox(height: 16),
+                ],
+                const SizedBox(height: 8),
+                Text('JW Fusion',
+                    style: Theme.of(context)
+                        .textTheme
+                        .headlineMedium
+                        ?.copyWith(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text('Combine your backups into one.',
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodyLarge
+                        ?.copyWith(color: scheme.onSurfaceVariant)),
+                const SizedBox(height: 24),
+                // Big, obvious selection card.
+                Material(
+                  color: scheme.primaryContainer.withValues(alpha: 0.35),
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                      color: scheme.primary.withValues(alpha: 0.45),
-                      width: 2),
-                ),
-                child: Column(
-                  children: [
-                    Icon(Icons.add_circle_outline,
-                        size: 56, color: scheme.primary),
-                    const SizedBox(height: 12),
-                    Text(
-                        isMobile
-                            ? 'Tap to add your backup files'
-                            : 'Click to add your backup files',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 4),
-                    Text('.jwlibrary files',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodyMedium
-                            ?.copyWith(color: scheme.onSurfaceVariant)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          const FindBackupHelp(),
-          const SizedBox(height: 8),
-          // Selected files list - sized to its own content (not Expanded)
-          // since the outer SingleChildScrollView owns scrolling now.
-          if (controller.selectedFiles.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Text(
-                'Add two or more backups to get started.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyLarge
-                    ?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-            )
-          else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: controller.selectedFiles.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (context, index) {
-                final path = controller.selectedFiles[index];
-                final details = [
-                  if (_dateOf(path) case final date?) _friendlyDate(date),
-                  ?controller.detailsOf(path).deviceName,
-                ].join(' \u00b7 ');
-                final isNewest = path == newestPath;
-                return Card(
-                  elevation: 0,
-                  color: scheme.primaryContainer.withValues(alpha: 0.18),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                  child: ListTile(
-                    leading:
-                        Icon(Icons.inventory_2, color: scheme.primary),
-                    title: Row(
-                      children: [
-                        Flexible(
-                          child: Text(p.basename(path),
-                              overflow: TextOverflow.ellipsis),
+                  child: Semantics(
+                    button: true,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: controller.addFiles,
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 40),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                              color: scheme.primary.withValues(alpha: 0.45),
+                              width: 2),
                         ),
-                        if (isNewest) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: scheme.primary,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text('Newest',
-                                style: TextStyle(
-                                    color: scheme.onPrimary,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600)),
-                          ),
-                        ],
-                      ],
-                    ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (details.isNotEmpty)
-                          Text(details,
-                              maxLines: 1, overflow: TextOverflow.ellipsis),
-                        if (_pathIsUsefulHere)
-                          Text(p.dirname(path),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
-                                      color: scheme.onSurfaceVariant)),
-                      ],
-                    ),
-                    trailing: IconButton(
-                      tooltip: 'Remove',
-                      icon: const Icon(Icons.close),
-                      onPressed: () => controller.removeFile(path),
+                        child: Column(
+                          children: [
+                            Icon(Icons.add_circle_outline,
+                                size: 56, color: scheme.primary),
+                            const SizedBox(height: 12),
+                            Text(
+                                isMobile
+                                    ? 'Tap to add your backup files'
+                                    : 'Click to add your backup files',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleLarge
+                                    ?.copyWith(fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 4),
+                            Text('.jwlibrary files',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(color: scheme.onSurfaceVariant)),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                );
-              },
-            ),
-          const SizedBox(height: 16),
-          // Big merge action.
-          SizedBox(
-            width: double.infinity,
-            height: 64,
-            child: FilledButton.icon(
-              onPressed: controller.canMerge ? controller.startMerge : null,
-              icon: const Icon(Icons.merge_type, size: 28),
-              label: Text(
-                controller.selectedFiles.length < 2
-                    ? 'Merge Backups (add ${2 - controller.selectedFiles.length} more)'
-                    : 'Merge ${controller.selectedFiles.length} Backups',
-                style: const TextStyle(fontSize: 20),
-              ),
-              style: FilledButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16)),
-              ),
+                ),
+                const SizedBox(height: 8),
+                const FindBackupHelp(),
+                const SizedBox(height: 8),
+                // Selected files list - sized to its own content (not Expanded)
+                // since the outer SingleChildScrollView owns scrolling now.
+                if (controller.selectedFiles.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: Text(
+                      'Add two or more backups to get started.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyLarge
+                          ?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  )
+                else
+                  ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: controller.selectedFiles.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final path = controller.selectedFiles[index];
+                      final details = [
+                        if (_dateOf(path) case final date?) _friendlyDate(date),
+                        ?controller.detailsOf(path).deviceName,
+                      ].join(' \u00b7 ');
+                      final isNewest = path == newestPath;
+                      return Card(
+                        elevation: 0,
+                        color: scheme.primaryContainer.withValues(alpha: 0.18),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                        child: ListTile(
+                          leading:
+                              Icon(Icons.inventory_2, color: scheme.primary),
+                          title: Row(
+                            children: [
+                              Flexible(
+                                child: Text(p.basename(path),
+                                    overflow: TextOverflow.ellipsis),
+                              ),
+                              if (isNewest) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: scheme.primary,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text('Newest',
+                                      style: TextStyle(
+                                          color: scheme.onPrimary,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600)),
+                                ),
+                              ],
+                            ],
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (details.isNotEmpty)
+                                Text(details,
+                                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                              if (_pathIsUsefulHere)
+                                Text(p.dirname(path),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                            color: scheme.onSurfaceVariant)),
+                            ],
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Remove',
+                            icon: const Icon(Icons.close),
+                            onPressed: () => controller.removeFile(path),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+              ],
             ),
           ),
-          const SizedBox(height: 8),
-        ],
-      ),
+        ),
+        const SizedBox(height: 16),
+        // Big merge action.
+        SizedBox(
+          width: double.infinity,
+          height: 64,
+          child: FilledButton.icon(
+            onPressed: controller.canMerge ? controller.startMerge : null,
+            icon: const Icon(Icons.merge_type, size: 28),
+            label: Text(
+              controller.selectedFiles.length < 2
+                  ? 'Merge Backups (add ${2 - controller.selectedFiles.length} more)'
+                  : 'Merge ${controller.selectedFiles.length} Backups',
+              style: const TextStyle(fontSize: 20),
+            ),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 }
