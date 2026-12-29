@@ -59,9 +59,11 @@ test/                Merge-engine, archive-safety, security and schema
   merging fully offline, no data collected.
 - **Update alert (Windows only)**: when it opens, the app reads
   `https://jwfusion.org/windows-version.json` and offers a download if there
-  is a newer version. Nothing about the user or their backups is sent, and
+  is a newer version. "Check for updates" in Settings does the same on
+  request, and also says when this version is the latest. Nothing about the user or their backups is sent, and
   without internet the check is skipped. The Android app makes no network
-  calls; Google Play updates it.
+  calls; Google Play updates it, and "Check on Google Play" in Settings opens
+  the app's page there.
 
 ## How the Smart Merge works
 

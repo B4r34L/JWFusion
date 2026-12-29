@@ -36,16 +36,32 @@ Future<String?> checkForWindowsUpdate({
   @visibleForTesting String? installedVersion = appBuildName,
   @visibleForTesting Duration timeout = const Duration(seconds: 10),
 }) async {
-  if (!(isWindows ?? Platform.isWindows) || installedVersion == null) {
+  if (!(isWindows ?? Platform.isWindows)) return null;
+  try {
+    return await findWindowsUpdate(
+        url: url, installedVersion: installedVersion, timeout: timeout);
+  } on Object {
     return null;
   }
+}
+
+/// The same check for someone who asked for it: throws when there is no
+/// answer, so that is never mistaken for "you have the latest version".
+Future<String?> findWindowsUpdate({
+  @visibleForTesting Uri? url,
+  @visibleForTesting String? installedVersion = appBuildName,
+  @visibleForTesting Duration timeout = const Duration(seconds: 10),
+}) async {
   final client = HttpClient()..userAgent = 'JWFusion-Windows';
   try {
     final latest = await _fetchLatestVersion(client, url ?? Uri.parse(_checkUrl))
         .timeout(timeout);
+    if (installedVersion == null ||
+        !_versionPattern.hasMatch(installedVersion) ||
+        !_versionPattern.hasMatch(latest)) {
+      throw FormatException('Cannot compare versions', latest);
+    }
     return isNewerVersion(latest, than: installedVersion) ? latest : null;
-  } on Object {
-    return null;
   } finally {
     client.close(force: true);
   }

@@ -1,9 +1,11 @@
 package com.b4r34l.jwfusion
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
@@ -74,6 +76,18 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PLAY_PAGE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "openPlayPage" -> try {
+                        openPlayPage()
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("open_failed", e.message, null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     /**
@@ -121,6 +135,23 @@ class MainActivity : FlutterActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivity(Intent.createChooser(send, null))
+    }
+
+    /**
+     * Opens JW Fusion's page in the Google Play app, or in the browser on a
+     * device without it. In a task of its own, so installing the update there
+     * doesn't close the page along with this app.
+     */
+    private fun openPlayPage() {
+        fun view(address: String) = Intent(Intent.ACTION_VIEW, Uri.parse(address))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(
+                view("market://details?id=$PLAY_ID").setPackage("com.android.vending")
+            )
+        } catch (e: ActivityNotFoundException) {
+            startActivity(view("https://play.google.com/store/apps/details?id=$PLAY_ID"))
+        }
     }
 
     /**
@@ -174,6 +205,9 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL = "com.b4r34l.jwfusion/save_file"
         private const val SHARE_CHANNEL = "com.b4r34l.jwfusion/share_file"
         private const val KEY_HAS_PICKED = "hasPicked"
+        private const val PLAY_PAGE_CHANNEL = "com.b4r34l.jwfusion/play_page"
+        // Not packageName: test builds have another id, with no page on Play.
+        private const val PLAY_ID = "com.b4r34l.jwfusion"
         private const val REVIEW_CHANNEL = "com.b4r34l.jwfusion/review"
         private const val REQUEST_CREATE_DOCUMENT = 0x4A57
     }

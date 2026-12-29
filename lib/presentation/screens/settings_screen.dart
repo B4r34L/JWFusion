@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../domain/settings/app_settings.dart';
+import '../widgets/check_for_updates.dart';
 import 'walkthrough_screen.dart';
 
 /// Simple settings screen. Exposes the app's user-facing preferences:
@@ -33,6 +34,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle: const Text('Build ${appBuildNumber ?? 'unknown'}. Tap to copy.'),
             onTap: _copyVersion,
           ),
+          if (Platform.isWindows)
+            const CheckForUpdates()
+          else if (Platform.isAndroid)
+            const CheckOnGooglePlay(),
           const Divider(height: 32),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
@@ -101,9 +106,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'Tract Society of Pennsylvania. "JW Library" is their '
               'trademark. All merging happens locally on this device - '
               'nothing is uploaded.'
-              '${Platform.isWindows ? '\n\nWhen it opens, JW Fusion checks '
-                  'jwfusion.org for a newer version. Nothing about you or '
-                  'your backups is sent.' : ''}',
+              '${Platform.isWindows ? '\n\nWhen it opens, and when you choose '
+                  '"Check for updates", JW Fusion asks jwfusion.org for the '
+                  'newest version. Nothing about you or your backups is '
+                  'sent.' : ''}',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
