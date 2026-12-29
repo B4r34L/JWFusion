@@ -121,6 +121,27 @@ void main() {
       expect(await check(), isNull);
     });
 
+    test('when asked, a failed check is an error and not "up to date"',
+        () async {
+      Future<String?> ask({String? installed = '0.4.2'}) =>
+          HttpOverrides.runZoned(
+            () => findWindowsUpdate(url: url, installedVersion: installed),
+            createHttpClient: (context) =>
+                _RealHttpOverrides().createHttpClient(context),
+          );
+      answer = (r) => r.write('{"version": "0.4.2"}');
+      expect(await ask(), isNull);
+      await expectLater(ask(installed: null), throwsFormatException);
+      answer = (r) => r.write('{"version": "0.4.3"}');
+      expect(await ask(), '0.4.3');
+      answer = (r) => r.write('{"version": "9.0.0 click here"}');
+      await expectLater(ask(), throwsFormatException);
+      answer = (r) => r.statusCode = 404;
+      await expectLater(ask(), throwsA(isA<HttpException>()));
+      await server.close(force: true);
+      await expectLater(ask(), throwsA(isA<SocketException>()));
+    });
+
     test('gives up on a server that never answers', () async {
       final never = Completer<void>();
       answer = (_) => never.future;
