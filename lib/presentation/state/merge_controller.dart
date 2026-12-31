@@ -7,11 +7,14 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../domain/merge/jw_merge_engine.dart';
+import '../../domain/merge/merge_exceptions.dart';
 import '../../domain/merge/merge_report.dart';
-import '../../domain/merge/newer_schema_exception.dart';
 import '../../infrastructure/archive/backup_details.dart';
 import '../../infrastructure/platform/backup_io.dart';
 import '../../infrastructure/platform/share_backup.dart';
+import '../../infrastructure/platform/work_folder.dart';
+import '../../l10n/l10n.dart';
+import 'error_details.dart';
 
 /// UI states of the dashboard.
 enum MergePhase { idle, processing, success, failure }
@@ -27,15 +30,21 @@ class MergeController extends ChangeNotifier {
   MergePhase phase = MergePhase.idle;
   final List<String> selectedFiles = <String>[];
   double progress = 0;
-  String progressMessage = '';
+  Message progressMessage = _starting;
   MergeReport? report;
-  String? errorMessage;
+  Message? errorMessage;
+
+  /// Technical reason behind [errorMessage], in English.
+  String? errorDetail;
   String? savedPath;
-  String? dropRejectionMessage;
-  String? _mergedTempPath;
-  Isolate? _isolate;
-  ReceivePort? _receivePort;
-  String? _pendingOutputPath;
+
+  /// The last save failed. The merged backup is still there to try again.
+  bool saveFailed = false;
+
+  final List<Message> _notices = <Message>[];
+
+  /// The merge whose progress or result is on screen.
+  _MergeRun? _run;
 
   /// Content hash (SHA-256) per selected path, so the same backup picked
   /// twice is caught as a duplicate even when the picker hands back a
@@ -58,33 +67,53 @@ class MergeController extends ChangeNotifier {
   /// Audit H5: a merge that failed its integrity check must not be
   /// saveable as if it were a good backup.
   bool get canSaveResult =>
-      _mergedTempPath != null && (report?.integrityOk ?? false);
+      _run != null && (report?.integrityOk ?? false);
 
-  Future<void> addFiles() async {
-    final picked = await _io.pickBackupFiles();
-    await _addPaths(picked);
+  /// What to tell the user about files that weren't added. Each message is
+  /// handed out once.
+  List<Message> takeNotices() {
+    final taken = List<Message>.of(_notices);
+    _notices.clear();
+    return taken;
   }
 
-  /// Adds files dropped directly onto the window. Non-`.jwlibrary` files are
-  /// rejected with [dropRejectionMessage] set for the UI to surface, rather
-  /// than being silently ignored.
-  Future<void> addDroppedPaths(List<String> paths) async {
-    final valid = <String>[];
-    var rejected = 0;
-    for (final path in paths) {
-      if (isAcceptedBackupPath(path)) {
-        valid.add(path);
-      } else {
-        rejected++;
-      }
+  Future<void> addFiles({required String title}) async =>
+      _addPaths(_acceptedNames(await _io.pickBackupFiles(title)));
+
+  /// Adds files dropped onto the window.
+  Future<void> addDroppedPaths(List<String> paths) =>
+      _addPaths(_acceptedNames(paths));
+
+  /// Adds backups shared from another app. They wait for nothing: during a
+  /// merge, or before its result is saved, the user is told to share again.
+  Future<void> receive(List<String> paths) async {
+    if (phase == MergePhase.processing ||
+        (phase == MergePhase.success && savedPath == null && canSaveResult)) {
+      paths.forEach(_io.discardCopy);
+      _notices.add((l) => l.receivedBusy);
+      notifyListeners();
+      return;
     }
-    dropRejectionMessage = rejected == 0
-        ? null
-        : (rejected == 1
-            ? '1 file was skipped - only .jwlibrary backups are supported.'
-            : '$rejected files were skipped - only .jwlibrary backups are '
-                'supported.');
-    await _addPaths(valid);
+    if (phase == MergePhase.success) reset();
+    if (phase == MergePhase.failure) retryAfterFailure();
+    // Whatever the name: other apps rename attachments, and the content is
+    // checked next. An empty path is a file the other app didn't hand over.
+    final readable = paths.where((path) => path.isNotEmpty).toList();
+    final missing = paths.length - readable.length;
+    if (missing > 0) _notices.add((l) => l.skippedInvalid(missing));
+    await _addPaths(readable);
+  }
+
+  List<String> _acceptedNames(List<String> paths) {
+    final accepted = paths.where(isAcceptedBackupPath).toList();
+    final skipped = paths.length - accepted.length;
+    if (skipped > 0) {
+      paths
+          .where((path) => !isAcceptedBackupPath(path))
+          .forEach(_io.discardCopy);
+      _notices.add((l) => l.skippedType(skipped));
+    }
+    return accepted;
   }
 
   /// Adds [paths] to the selection, skipping anything that's already
@@ -92,10 +121,8 @@ class MergeController extends ChangeNotifier {
   /// arrive under a different path each time it's picked (see
   /// [_pathHashCache]'s doc comment) - and skipping anything that doesn't
   /// look like a real backup archive at all, rather than only discovering
-  /// that at Merge time. Duplicates and invalid files are both reported
-  /// through [dropRejectionMessage].
+  /// that at Merge time. Both are reported through [takeNotices].
   Future<void> _addPaths(List<String> paths) async {
-    var added = false;
     var duplicates = 0;
     var invalid = 0;
     for (final path in paths) {
@@ -108,44 +135,27 @@ class MergeController extends ChangeNotifier {
         // Couldn't read the file at all (permissions, moved, etc.) - let
         // Merge surface that rather than silently dropping it here.
         selectedFiles.add(path);
-        added = true;
         continue;
       }
       if (!probe.looksLikeZip) {
         invalid++;
+        unawaited(_io.discardCopy(path));
         continue;
       }
       final isDuplicateContent = selectedFiles
           .any((existing) => _pathHashCache[existing] == probe.hash);
       if (isDuplicateContent) {
         duplicates++;
+        unawaited(_io.discardCopy(path));
         continue;
       }
       _pathHashCache[path] = probe.hash;
       _details[path] = probe.details;
       selectedFiles.add(path);
-      added = true;
     }
-    if (duplicates > 0) {
-      final dupMessage = duplicates == 1
-          ? "Skipped 1 file - it's identical to one already in your list."
-          : 'Skipped $duplicates files - they\'re identical to ones already '
-              'in your list.';
-      dropRejectionMessage = dropRejectionMessage == null
-          ? dupMessage
-          : '${dropRejectionMessage!} $dupMessage';
-    }
-    if (invalid > 0) {
-      final invalidMessage = invalid == 1
-          ? "1 file wasn't added - it doesn't look like a valid JW Library "
-              'backup.'
-          : "$invalid files weren't added - they don't look like valid JW "
-              'Library backups.';
-      dropRejectionMessage = dropRejectionMessage == null
-          ? invalidMessage
-          : '${dropRejectionMessage!} $invalidMessage';
-    }
-    if (added || dropRejectionMessage != null) notifyListeners();
+    if (duplicates > 0) _notices.add((l) => l.skippedSame(duplicates));
+    if (invalid > 0) _notices.add((l) => l.skippedInvalid(invalid));
+    notifyListeners();
   }
 
   /// Reads [path] once and returns both its content hash (for duplicate
@@ -175,187 +185,135 @@ class MergeController extends ChangeNotifier {
     }
   }
 
-  void clearDropRejection() {
-    if (dropRejectionMessage == null) return;
-    dropRejectionMessage = null;
-    notifyListeners();
-  }
-
   void removeFile(String path) {
     selectedFiles.remove(path);
     _pathHashCache.remove(path);
     _details.remove(path);
+    unawaited(_io.discardCopy(path));
     notifyListeners();
   }
 
   Future<void> startMerge() async {
     if (!canMerge) return;
+    _clearResult();
     phase = MergePhase.processing;
-    progress = 0;
-    progressMessage = 'Starting...';
-    errorMessage = null;
-    savedPath = null;
-    report = null;
     notifyListeners();
 
-    final workDir = await _io.workDirectory();
-    final outputName = 'JWFusion_merged_${_dateStamp()}.jwlibrary';
-    final outputPath = p.join(workDir.path, outputName);
-    _pendingOutputPath = outputPath;
-
-    final receivePort = ReceivePort();
-    _receivePort = receivePort;
     try {
-      _isolate = await Isolate.spawn(
-        _mergeIsolateEntry,
-        _MergeRequest(
-          sendPort: receivePort.sendPort,
-          inputPaths: List<String>.of(selectedFiles),
-          outputPath: outputPath,
-          workDirPath: workDir.path,
-        ),
-        errorsAreFatal: true,
-        onError: receivePort.sendPort,
-      );
-    } on Object catch (e) {
-      receivePort.close();
-      _receivePort = null;
-      _fail('Could not start the merge: $e');
-      return;
-    }
-
-    await for (final message in receivePort) {
-      if (message is _MergeProgressMsg) {
-        progress = message.progress;
-        progressMessage = '${message.stage.name} ${message.fileName ?? ''}';
-        notifyListeners();
-      } else if (message is _MergeDoneMsg) {
-        receivePort.close();
-        _receivePort = null;
-        _isolate = null;
-        _pendingOutputPath = null;
-        _mergedTempPath = outputPath;
-        report = message.report;
-        phase = MergePhase.success;
-        notifyListeners();
-        return;
-      } else if (message is _MergeErrorMsg) {
-        receivePort.close();
-        _receivePort = null;
-        _isolate = null;
-        _pendingOutputPath = null;
-        _fail(message.message);
-        return;
-      } else if (message is List) {
-        // Uncaught isolate error delivered via onError port.
-        receivePort.close();
-        _receivePort = null;
-        _isolate = null;
-        _pendingOutputPath = null;
-        _fail('${message.isNotEmpty ? message.first : 'Unknown error'}');
-        return;
+      final run = _MergeRun(await _io.workDirectory(),
+          'JWFusion_merged_${_dateStamp()}.jwlibrary');
+      if (phase != MergePhase.processing || _run != null) {
+        return await run.discard(); // cancelled already
       }
-    }
-  }
-
-  /// Cancels an in-progress merge: stops the background isolate immediately,
-  /// deletes any partial output file, and returns to the idle screen with
-  /// the selected file list untouched. Original backup files are never
-  /// touched either way.
-  void cancelMerge() {
-    if (phase != MergePhase.processing) return;
-    _isolate?.kill(priority: Isolate.immediate);
-    _isolate = null;
-    _receivePort?.close();
-    _receivePort = null;
-
-    final outputPath = _pendingOutputPath;
-    _pendingOutputPath = null;
-    if (outputPath != null) {
-      final file = File(outputPath);
-      if (file.existsSync()) {
-        try {
-          file.deleteSync();
-        } on FileSystemException {
-          // Best-effort; OS temp cleanup will collect it eventually.
+      _run = run;
+      await for (final event in run.start(List<String>.of(selectedFiles))) {
+        // Cancelled, and perhaps already followed by another merge.
+        if (!identical(run, _run)) continue;
+        switch (event) {
+          case _Progress():
+            progress = event.progress;
+            progressMessage = _stageMessage(event.stage, event.fileName);
+          case _Done():
+            report = event.report;
+            phase = MergePhase.success;
+          case _Failed():
+            _fail(mergeErrorMessage(event.error), event.error);
         }
+        notifyListeners();
       }
-    }
-
-    phase = MergePhase.idle;
-    progress = 0;
-    progressMessage = '';
-    errorMessage = null;
-    report = null;
-    _mergedTempPath = null;
-    notifyListeners();
-  }
-
-  Future<void> saveResult() async {
-    if (report != null && !report!.integrityOk) {
-      // Audit H5 gate (dashboard also hides the save button).
-      return;
-    }
-    final tempPath = _mergedTempPath;
-    if (tempPath == null || !File(tempPath).existsSync()) {
-      _fail('The merged file is no longer available. Please merge again.');
-      return;
-    }
-    final destination =
-        await _io.saveMergedFile(tempPath, p.basename(tempPath));
-    if (destination != null) {
-      savedPath = destination;
+    } on Object catch (error) {
+      _fail(mergeErrorMessage(error), error);
       notifyListeners();
     }
   }
 
+  static Message _stageMessage(MergeStage stage, String? fileName) {
+    final file = fileName ?? '';
+    return switch (stage) {
+      MergeStage.starting => _starting,
+      MergeStage.reading => (l) => l.stageReading(file),
+      MergeStage.merging => (l) => l.stageMerging(file),
+      MergeStage.checking => (l) => l.stageChecking,
+      MergeStage.packing || MergeStage.done => (l) => l.stagePacking,
+    };
+  }
+
+  static String _starting(AppLocalizations l10n) => l10n.stageStarting;
+
+  /// Returns to the file list at once. The merge itself stops at its next
+  /// step and then deletes what it unpacked.
+  void cancelMerge() {
+    if (phase == MergePhase.processing) retryAfterFailure();
+  }
+
+  Future<void> saveResult({String title = ''}) async {
+    final run = _run;
+    // A merge that failed its integrity check has no save button either.
+    if (run == null || !canSaveResult) return;
+    if (!File(run.outputPath).existsSync()) {
+      _fail((l) => l.errorGone, null);
+      notifyListeners();
+      return;
+    }
+    saveFailed = false;
+    notifyListeners();
+    try {
+      final saved = await _io.saveMergedFile(
+          run.outputPath, p.basename(run.outputPath), title);
+      if (!identical(run, _run) || saved == null) return;
+      savedPath = saved;
+    } on Object {
+      saveFailed = true;
+    }
+    notifyListeners();
+  }
+
   /// Offers the merged backup to another app or device (Android).
   Future<bool> shareResult() async {
-    final tempPath = _mergedTempPath;
-    return canSaveResult && tempPath != null && await shareBackup(tempPath);
+    final run = _run;
+    return canSaveResult && run != null && await shareBackup(run.outputPath);
   }
 
   @override
   void dispose() {
-    _isolate?.kill(priority: Isolate.immediate);
-    _receivePort?.close();
+    unawaited(_run?.discard());
+    _run = null;
     super.dispose();
   }
 
+  /// Back to an empty list, for a new merge.
   void reset() {
-    phase = MergePhase.idle;
+    selectedFiles.forEach(_io.discardCopy);
     selectedFiles.clear();
     _pathHashCache.clear();
     _details.clear();
-    progress = 0;
-    progressMessage = '';
-    report = null;
-    errorMessage = null;
-    savedPath = null;
-    _mergedTempPath = null;
-    notifyListeners();
+    retryAfterFailure();
   }
 
-  /// Same as [reset] but keeps the selected file list (and its hash cache)
-  /// intact - for the failure screen's "Try again". [reset] is for "Start a
-  /// new merge" after success, where clearing everything is the right
-  /// behaviour; after a *failed* merge the user almost always just needs to
-  /// swap out the one bad file, not rebuild the whole list.
+  /// Back to the list with its files: after a failed merge, usually only one
+  /// of them has to be swapped.
   void retryAfterFailure() {
+    _clearResult();
     phase = MergePhase.idle;
-    progress = 0;
-    progressMessage = '';
-    report = null;
-    errorMessage = null;
-    savedPath = null;
-    _mergedTempPath = null;
     notifyListeners();
   }
 
-  void _fail(String message) {
+  void _clearResult() {
+    unawaited(_run?.discard());
+    _run = null;
+    progress = 0;
+    progressMessage = _starting;
+    report = null;
+    errorMessage = null;
+    errorDetail = null;
+    savedPath = null;
+    saveFailed = false;
+  }
+
+  void _fail(Message message, Object? error) {
     errorMessage = message;
+    errorDetail = error == null ? null : errorDetails(error);
     phase = MergePhase.failure;
-    notifyListeners();
   }
 
   static String _dateStamp() {
@@ -369,35 +327,109 @@ class MergeController extends ChangeNotifier {
 // Background isolate plumbing
 // ---------------------------------------------------------------------------
 
-class _MergeRequest {
-  const _MergeRequest({
-    required this.sendPort,
-    required this.inputPaths,
-    required this.outputPath,
-    required this.workDirPath,
-  });
+/// One merge, in a folder of its own that [discard] deletes.
+class _MergeRun {
+  _MergeRun(this._folder, String outputName)
+      : outputPath = p.join(_folder.path, outputName);
 
-  final SendPort sendPort;
-  final List<String> inputPaths;
+  final Directory _folder;
   final String outputPath;
-  final String workDirPath;
+  Completer<void>? _finished;
+
+  /// The merge stops once this file exists. Killing the isolate instead
+  /// would leave its unpacked files behind, and on Windows its open database
+  /// could not even be deleted.
+  late final File _cancelled = File(p.join(_folder.path, 'cancelled'));
+
+  Stream<_MergeEvent> start(List<String> inputPaths) async* {
+    final finished = _finished = Completer<void>();
+    final port = ReceivePort();
+    try {
+      final isolate = await Isolate.spawn(
+        _mergeInBackground,
+        (
+          port: port.sendPort,
+          inputPaths: inputPaths,
+          outputPath: outputPath,
+          cancelledPath: _cancelled.path,
+        ),
+        onError: port.sendPort,
+        onExit: port.sendPort,
+      );
+      await for (final message in port) {
+        if (message is _MergeEvent) {
+          yield message;
+          if (message is! _Progress) break;
+        } else {
+          // An uncaught error, or an end without any result.
+          isolate.kill();
+          yield _Failed(StateError('${message is List ? message.first : message}'));
+          break;
+        }
+      }
+    } finally {
+      port.close();
+      finished.complete();
+    }
+  }
+
+  Future<void> discard() async {
+    if (_finished case final finished? when !finished.isCompleted) {
+      try {
+        await _cancelled.create();
+      } on FileSystemException {
+        // The merge runs to its end instead.
+      }
+      await finished.future;
+    }
+    await deleteQuietly(_folder);
+  }
 }
 
-class _MergeProgressMsg {
-  const _MergeProgressMsg(this.progress, this.stage, this.fileName);
+sealed class _MergeEvent {}
+
+class _Progress extends _MergeEvent {
+  _Progress(this.progress, this.stage, this.fileName);
   final double progress;
   final MergeStage stage;
   final String? fileName;
 }
 
-class _MergeDoneMsg {
-  const _MergeDoneMsg(this.report);
+class _Done extends _MergeEvent {
+  _Done(this.report);
   final MergeReport report;
 }
 
-class _MergeErrorMsg {
-  const _MergeErrorMsg(this.message);
-  final String message;
+class _Failed extends _MergeEvent {
+  _Failed(this.error);
+  final Object error;
+}
+
+Future<void> _mergeInBackground(
+    ({
+      SendPort port,
+      List<String> inputPaths,
+      String outputPath,
+      String cancelledPath,
+    }) request) async {
+  final port = request.port;
+  try {
+    final engine = JwMergeEngine(
+      onProgress: (progress, stage, fileName) =>
+          port.send(_Progress(progress, stage, fileName)),
+      isCancelled: File(request.cancelledPath).existsSync,
+    );
+    port.send(_Done(await engine.merge(
+      inputPaths: request.inputPaths,
+      outputPath: request.outputPath,
+      workDir: File(request.outputPath).parent,
+    )));
+  } on FormatException catch (e) {
+    port.send(_Failed(e));
+  } on Object catch (e) {
+    // Other errors may hold things that can't cross isolates.
+    port.send(_Failed(StateError('$e')));
+  }
 }
 
 /// Result of [MergeController._probeFile]: a content hash plus a cheap
@@ -413,42 +445,11 @@ class _FileProbe {
   final BackupDetails details;
 }
 
-Future<void> _mergeIsolateEntry(_MergeRequest request) async {
-  try {
-    final engine = JwMergeEngine(
-      onProgress: (progress, stage, fileName) =>
-          request.sendPort.send(_MergeProgressMsg(progress, stage, fileName)),
-    );
-    final report = await engine.merge(
-      inputPaths: request.inputPaths,
-      outputPath: request.outputPath,
-      workDir: Directory(request.workDirPath),
-    );
-    request.sendPort.send(_MergeDoneMsg(report));
-  } on Object catch (e) {
-    request.sendPort.send(_MergeErrorMsg(friendlyMergeError(e)));
-  }
-}
-
-/// Translates whatever the merge engine throws into a short, human message
-/// with no internal file paths or exception class names - QA correctly
-/// flagged that a raw `FormatException: ... /data/user/0/...` looks
-/// unfinished and gives the user nothing actionable. The engine's own
-/// exception text is still useful for *us*, so nothing here changes what
-/// gets thrown - only what the UI shows.
+/// What people read when a merge stops with [error].
 @visibleForTesting
-String friendlyMergeError(Object error) {
-  if (error is NewerSchemaException) return error.userMessage;
-  final text = error.toString();
-  if (text.contains('Not a valid .jwlibrary (ZIP) file') ||
-      text.contains('Archive contained no files')) {
-    return "One of your files isn't a valid JW Library backup. Remove it "
-        'and try again.';
-  }
-  if (text.contains('No userData.db found')) {
-    return "One of your files doesn't look like a JW Library backup - it's "
-        'missing its database. Remove it and try again.';
-  }
-  return 'Something went wrong while merging your backups. Your original '
-      'files were not changed - please try again.';
-}
+Message mergeErrorMessage(Object error) => switch (error) {
+      NewerSchemaException(:final fileName) => (l) => l.errorNewer(fileName),
+      BadBackupException(:final fileName) => (l) =>
+          l.errorBadBackup(fileName),
+      _ => (l) => l.errorMerge,
+    };

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../infrastructure/platform/play_page.dart';
 import '../../infrastructure/platform/windows_update.dart';
+import '../../l10n/l10n.dart';
 import 'update_card.dart';
 
 enum _Check { notAsked, checking, latest, failed }
@@ -56,21 +57,21 @@ class _CheckForUpdatesState extends State<CheckForUpdates> {
         ),
       );
     }
+    final l10n = context.l10n;
     return ListTile(
       leading: Icon(
           _check == _Check.latest
               ? Icons.check_circle_outline
               : Icons.system_update_alt,
           color: Theme.of(context).colorScheme.primary),
-      title: const Text('Check for updates'),
+      title: Text(l10n.checkUpdates),
       subtitle: Semantics(
         liveRegion: true,
         child: Text(switch (_check) {
-          _Check.notAsked => 'See if you have the latest version.',
-          _Check.checking => 'Checking...',
-          _Check.latest => "You're on the latest version.",
-          _Check.failed => "Couldn't check. Make sure you're connected to the "
-              'internet, then try again.',
+          _Check.notAsked => l10n.checkUpdatesHint,
+          _Check.checking => l10n.checking,
+          _Check.latest => l10n.upToDate,
+          _Check.failed => l10n.checkFailed,
         }),
       ),
       onTap: _run,
@@ -87,20 +88,18 @@ class CheckOnGooglePlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return ListTile(
       leading: Icon(Icons.system_update_alt,
           color: Theme.of(context).colorScheme.primary),
-      title: const Text('Check on Google Play'),
-      subtitle: const Text(
-          'If you see an Update button there, a newer version is ready.'),
+      title: Text(l10n.checkPlay),
+      subtitle: Text(l10n.checkPlayHint),
       onTap: () async {
         final messenger = ScaffoldMessenger.of(context);
         if (await openPage()) return;
         messenger
           ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(
-              content: Text("Google Play didn't open. Open the Play Store app "
-                  'and search for JW Fusion.')));
+          ..showSnackBar(SnackBar(content: Text(l10n.playFailed)));
       },
     );
   }

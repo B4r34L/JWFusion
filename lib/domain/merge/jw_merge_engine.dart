@@ -5,12 +5,11 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../infrastructure/archive/jwlibrary_archive.dart';
-import '../settings/app_settings.dart';
 import 'backup_manifest.dart';
 import 'locations.dart';
+import 'merge_exceptions.dart';
 import 'merge_report.dart';
 import 'merge_tables.dart';
-import 'newer_schema_exception.dart';
 
 /// What the engine is doing, for the progress screen.
 enum MergeStage { starting, reading, merging, checking, packing, done }
@@ -60,11 +59,13 @@ typedef MergeProgress = void Function(
 /// Android/iOS/macOS. Platform specifics (file picking, temp directories)
 /// are injected by the caller.
 class JwMergeEngine {
-  JwMergeEngine({this.onProgress, AppSettings? settings})
-      : settings = settings ?? AppSettings.instance;
+  JwMergeEngine({this.onProgress, this.isCancelled});
 
   final MergeProgress? onProgress;
-  final AppSettings settings;
+
+  /// Asked before every stage. True stops the merge with a
+  /// [MergeCancelledException], after its unpacked files are deleted.
+  final bool Function()? isCancelled;
   final JwLibraryArchive _archive = const JwLibraryArchive();
 
   /// Highest JW Library database schema version this build has been
@@ -80,9 +81,8 @@ class JwMergeEngine {
   static const int _vacuumRowThreshold = 200;
 
   /// Merges [inputPaths] (2 or more `.jwlibrary` files) and writes the
-  /// result to [outputPath]. [workDir] is a scratch directory the engine
-  /// may fill and that the caller owns (pass a fresh temp directory; the
-  /// engine deletes its own subdirectories when finished).
+  /// result to [outputPath]. [workDir] is a scratch directory; the
+  /// engine deletes what it unpacks there when finished.
   Future<MergeReport> merge({
     required List<String> inputPaths,
     required String outputPath,
@@ -106,8 +106,17 @@ class JwMergeEngine {
         _progress(0.05 + 0.15 * (i / inputPaths.length), MergeStage.reading,
             p.basename(inputPaths[i]));
         final dir = Directory(p.join(session.path, 'src_$i'));
-        await _archive.extract(File(inputPaths[i]), dir);
-        sources.add(await _openSource(inputPaths[i], dir, report));
+        try {
+          await _archive.extract(File(inputPaths[i]), dir);
+          sources.add(await _openSource(inputPaths[i], dir, report));
+        } on NewerSchemaException {
+          rethrow;
+        } on FileSystemException {
+          rethrow; // a full disk says nothing about the backup
+        } on Object catch (e) {
+          throw BadBackupException(p.basename(inputPaths[i]),
+              e is FormatException ? e.message : e.toString());
+        }
       }
 
       // ---- 2. Newest backup becomes the base. ----
@@ -243,6 +252,9 @@ class JwMergeEngine {
             'Database integrity check FAILED; the merged file should '
             'not be used.');
       }
+      report
+        ..totalNotes = _count(out, 'Note')
+        ..totalHighlights = _count(out, 'UserMark');
       merger.dispose();
       // VACUUM rewrites the entire file, which is only worth the cost when a
       // meaningful number of rows actually changed - a merge of two backups
@@ -267,7 +279,7 @@ class JwMergeEngine {
             : sources
                 .map((s) => s.schemaVersion)
                 .fold(0, (a, b) => a > b ? a : b),
-        deviceName: settings.deviceName,
+        deviceName: 'JW Fusion',
       );
       await File(p.join(outDir.path, 'manifest.json'))
           .writeAsString(manifest.toJsonString(), flush: true);
@@ -777,8 +789,13 @@ class JwMergeEngine {
         '${two(ts.hour)}:${two(ts.minute)}:${two(ts.second)}Z';
   }
 
-  void _progress(double value, MergeStage stage, [String? fileName]) =>
-      onProgress?.call(value, stage, fileName);
+  void _progress(double value, MergeStage stage, [String? fileName]) {
+    if (isCancelled?.call() ?? false) throw const MergeCancelledException();
+    onProgress?.call(value, stage, fileName);
+  }
+
+  static int _count(Database db, String table) =>
+      db.select('SELECT COUNT(*) AS c FROM $table;').first['c'] as int;
 }
 
 class _Source {

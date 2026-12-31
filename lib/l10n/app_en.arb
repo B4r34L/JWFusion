@@ -1,0 +1,374 @@
+{
+  "@@locale": "en",
+  "tagline": "Combine your backups into one.",
+  "exploreTitle": "Explore Notes",
+  "settings": "Settings",
+  "dropHere": "Drop .jwlibrary backups anywhere",
+  "addMoreFiles": "Add more backup files",
+  "tapToAdd": "Tap to add your backup files",
+  "clickToAdd": "Click to add your backup files",
+  "jwlibraryFiles": ".jwlibrary files",
+  "addTwoToStart": "Add two or more backups to get started.",
+  "newest": "Newest",
+  "remove": "Remove",
+  "mergeAddMore": "{count, plural, =1{Add 1 more to merge} other{Add {count} more to merge}}",
+  "@mergeAddMore": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "mergeBackups": "Merge {count} backups",
+  "@mergeBackups": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "merging": "Merging your backups...",
+  "fewSeconds": "This usually takes a few seconds.",
+  "cancel": "Cancel",
+  "stageStarting": "Starting...",
+  "stageReading": "Reading {file}",
+  "@stageReading": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "stageMerging": "Adding {file}",
+  "@stageMerging": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "stageChecking": "Checking the result...",
+  "stagePacking": "Making your new backup...",
+  "readyTitle": "Your merged backup is ready!",
+  "combined": "Your older backups are now combined with your newest one.",
+  "nothingNew": "Your newest backup already had everything.",
+  "itHolds": "It holds {notes} and {highlights}.",
+  "@itHolds": {
+    "placeholders": {
+      "notes": {
+        "type": "String"
+      },
+      "highlights": {
+        "type": "String"
+      }
+    }
+  },
+  "noteCount": "{count, plural, =1{1 note} other{{count} notes}}",
+  "@noteCount": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "highlightCount": "{count, plural, =1{1 highlight} other{{count} highlights}}",
+  "@highlightCount": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "damagedTitle": "This merged backup can't be used",
+  "damagedText": "The new file didn't pass its final check, so it can't be saved. Your original backups were not changed. Try again, or use other backup files.",
+  "catNotes": "Notes",
+  "catHighlights": "Highlights",
+  "catBookmarks": "Bookmarks",
+  "catAnswers": "Typed answers",
+  "catTags": "Tags",
+  "catTagged": "Items with a tag",
+  "catPlaylists": "Playlists",
+  "catPlaylistItems": "Playlist items",
+  "catMedia": "Photos and other files",
+  "added": "{count} added",
+  "@added": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "updated": "{count} updated",
+  "@updated": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "goodToKnow": "Good to know",
+  "noticeNotesDiffer": "{count, plural, =1{1 note was different in your backups. The newest version was kept.} other{{count} notes were different in your backups. The newest version was kept.}}",
+  "@noticeNotesDiffer": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "noticeAnswersDiffer": "{count, plural, =1{1 typed answer was different. The one in your newer backup was kept.} other{{count} typed answers were different. The ones in your newer backup were kept.}}",
+  "@noticeAnswersDiffer": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "noticeHighlightsCombined": "{count, plural, =1{1 highlight was on the same words twice. It is now one, in the color from your newer backup.} other{{count} highlights were on the same words twice. They are now one each, in the color from your newer backup.}}",
+  "@noticeHighlightsCombined": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "noticeBookmarksFull": "{count, plural, =1{1 bookmark did not fit. JW Library has room for 10 in each publication.} other{{count} bookmarks did not fit. JW Library has room for 10 in each publication.}}",
+  "@noticeBookmarksFull": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "noticeHighlightsSkipped": "{count, plural, =1{1 highlight could not be added, because its place was not found.} other{{count} highlights could not be added, because their place was not found.}}",
+  "@noticeHighlightsSkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "noticeNotesDetached": "{count, plural, =1{1 note was kept, but without the highlight or place it belonged to.} other{{count} notes were kept, but without the highlight or place they belonged to.}}",
+  "@noticeNotesDetached": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "noticePlaylistsSkipped": "{count, plural, =1{The playlists in 1 older backup could not be added.} other{The playlists in {count} older backups could not be added.}}",
+  "@noticePlaylistsSkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "noticeMediaMissing": "{count, plural, =1{1 photo or other file was missing from every backup.} other{{count} photos or other files were missing from every backup.}}",
+  "@noticeMediaMissing": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "noticeDataLeftOut": "Some information could not be added, because your newest backup has no place for it. The details say which.",
+  "showDetails": "Show details",
+  "hideDetails": "Hide details",
+  "chooseWhereToSave": "Choose where to save it",
+  "saveFailed": "It wasn't saved. Your merged backup is still here: check that there is free space, or choose another folder, and try again.",
+  "savedAs": "Saved as {name}",
+  "@savedAs": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "savedOnDevice": "Saved to your device.",
+  "savedTo": "Saved to:\n{path}",
+  "@savedTo": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "startNewMerge": "Start a new merge",
+  "nextTitle": "What to do next",
+  "next1": "Open *JW Library* on this device.",
+  "next2": "Choose *Personal Study*, then *Backup and Restore*.",
+  "next3": "Choose *Restore a Backup* and pick the file you just saved.",
+  "next4": "Send the same file to your other devices and restore it there too. Then they all match.",
+  "nextWarning": "Restoring replaces what is in JW Library now. If you added anything since you made your backups, make a new backup and merge again first.",
+  "sendToDevice": "Send to another device",
+  "shareFailed": "Sharing didn't open. Your backup is still saved on this device.",
+  "showInFolder": "Show the file in its folder",
+  "wentWrong": "Something went wrong",
+  "originalsSafe": "Your original backup files were not changed.",
+  "tryAgain": "Try again",
+  "errorBadBackup": "\"{file}\" isn't a JW Library backup, or it is damaged. Remove it and try again.",
+  "@errorBadBackup": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "errorNewer": "\"{file}\" comes from a newer version of JW Library than this version of JW Fusion supports. The merge was stopped so that nothing gets lost. A JW Fusion update that supports it is coming. Keep your backups, update JW Fusion when it is available, then merge again.",
+  "@errorNewer": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "errorMerge": "Your backups could not be merged. Please try again.",
+  "errorGone": "The merged file is no longer available. Please merge again.",
+  "skippedType": "{count, plural, =1{1 file was skipped. Only .jwlibrary backups work here.} other{{count} files were skipped. Only .jwlibrary backups work here.}}",
+  "@skippedType": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "skippedSame": "{count, plural, =1{Skipped 1 file, because it is the same as one in your list.} other{Skipped {count} files, because they are the same as ones in your list.}}",
+  "@skippedSame": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "skippedInvalid": "{count, plural, =1{1 file wasn't added. It doesn't look like a JW Library backup.} other{{count} files weren't added. They don't look like JW Library backups.}}",
+  "@skippedInvalid": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "receivedBusy": "Finish or save this merge first, then share the backup again.",
+  "findLink": "Can't find your backup?",
+  "findTitle": "Find your backup",
+  "findEnding": "Backup file names end in .jwlibrary.",
+  "findMobile1": "Close this and tap the button to add or select a backup. Your files open.",
+  "findMobile2": "Tap the *magnifying glass* near the top and type *jwlibrary*.",
+  "findMobile3": "Nothing there? Tap the *three lines* in the top corner to look somewhere else, such as *Downloads* or your phone's name.",
+  "findPc1": "Close this and click the button to add or select a backup. Your files open.",
+  "findPc2": "Choose *Downloads* on the left side.",
+  "findPc3": "Nothing there? Choose *This PC* on the left, then type *jwlibrary* in the search box at the top right. This can take a few minutes.",
+  "findStill": "Still not there?",
+  "findStill1": "Open JW Library and choose *Personal Study*, then *Backup and Restore*, then *Create a Backup*. Save it in Downloads.",
+  "findStill2": "Is the backup on another device? Send it to this one first. Emailing it to yourself is an easy way.",
+  "ok": "OK",
+  "updateReady": "JW Fusion {version} is ready to download. It is free, and your backups stay as they are.",
+  "@updateReady": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateOpening": "The download is opening in your web browser. When it finishes, open the downloaded file and follow the steps.\n\nIf Windows says \"Windows protected your PC\", choose \"More info\", then \"Run anyway\".",
+  "updateNoBrowser": "Your web browser did not open. To get the update, open your browser and go to jwfusion.org.",
+  "updateAvailable": "Update available",
+  "downloadUpdate": "Download update",
+  "notNow": "Not now",
+  "close": "Close",
+  "checkUpdates": "Check for updates",
+  "checkUpdatesHint": "See if you have the latest version.",
+  "checking": "Checking...",
+  "upToDate": "You're on the latest version.",
+  "checkFailed": "Couldn't check. Make sure you're connected to the internet, then try again.",
+  "checkPlay": "Check on Google Play",
+  "checkPlayHint": "If you see an Update button there, a newer version is ready.",
+  "playFailed": "Google Play didn't open. Open the Play Store app and search for JW Fusion.",
+  "version": "Version {version}",
+  "@version": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "buildCopy": "Build {build}. Tap to copy.",
+  "@buildCopy": {
+    "placeholders": {
+      "build": {
+        "type": "String"
+      }
+    }
+  },
+  "versionCopied": "Version copied",
+  "appearance": "Appearance",
+  "matchDevice": "Match my device",
+  "light": "Light",
+  "dark": "Dark",
+  "language": "Language",
+  "howItWorks": "How it works",
+  "howItWorksHint": "The three steps, and what is kept.",
+  "how1": "*Pick your backups.* Add two or more .jwlibrary files, from this device or another one.",
+  "how2": "*Merge them.* JW Fusion combines them into one new file. Your original files are never changed.",
+  "how3": "*Save the result.* Then restore it in JW Library, like any other backup.",
+  "howKept": "What is kept",
+  "howKeptText": "The notes, highlights, bookmarks, tags and playlists from all your backups are put together. If a note is different in two of them, the newest version is kept.\n\nSomething you deleted on one device comes back if another backup still has it.",
+  "legal": "JW Fusion is an independent, unofficial tool and is not affiliated with or endorsed by the Watch Tower Bible and Tract Society of Pennsylvania. \"JW Library\" is their trademark. All merging happens on this device. Nothing is uploaded.",
+  "legalWindows": "When it opens, and when you choose \"Check for updates\", JW Fusion asks jwfusion.org for the newest version. Nothing about you or your backups is sent.",
+  "exploreHeading": "Browse a backup without merging it",
+  "exploreIntro": "Open one backup to read, search and save its notes. Nothing is changed or uploaded.",
+  "chooseBackup": "Choose a backup",
+  "readingBackup": "Reading backup...",
+  "exploreWrongType": "Please choose a .jwlibrary backup file.",
+  "exploreInvalid": "That file doesn't look like a JW Library backup.",
+  "exploreGone": "That file could not be opened. It may have moved or been deleted.",
+  "exploreUnreadable": "That backup could not be read. Please try another file.",
+  "exploreEmpty": "This backup has no notes in it.",
+  "changeFile": "Change file",
+  "searchNotes": "Search your notes",
+  "clearSearch": "Clear search",
+  "matchCount": "{shown} of {total} match",
+  "@matchCount": {
+    "placeholders": {
+      "shown": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "expandAll": "Expand all",
+  "collapseAll": "Collapse all",
+  "noMatches": "No notes match your search.",
+  "noPlace": "Notes without a place",
+  "showMore": "Show more",
+  "showLess": "Show less",
+  "exportHint": "Save the notes shown above as a file. Search first to save only some of them.",
+  "exportMarkdown": "Text (Markdown)",
+  "exportCsv": "Spreadsheet (CSV)",
+  "exportJson": "Data (JSON)",
+  "exportSaved": "Your notes were saved.",
+  "exportFailed": "The notes weren't saved. Check that there is free space, or choose another folder, and try again.",
+  "dialogPickMany": "Choose your backup files",
+  "dialogSave": "Save your merged backup",
+  "dialogSaveNotes": "Save your notes"
+}
