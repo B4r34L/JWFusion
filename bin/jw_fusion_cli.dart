@@ -47,9 +47,9 @@ Future<void> main(List<String> args) async {
 
   stdout.writeln('JW Fusion - merging ${inputs.length} backups...');
   final engine = JwMergeEngine(
-    onProgress: (progress, message) {
+    onProgress: (progress, stage, fileName) {
       final pct = (progress * 100).toStringAsFixed(0).padLeft(3);
-      stdout.writeln('[$pct%] $message');
+      stdout.writeln('[$pct%] ${stage.name} ${fileName ?? ''}');
     },
   );
 

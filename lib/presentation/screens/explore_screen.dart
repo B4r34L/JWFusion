@@ -1,24 +1,28 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/explore/note_entry.dart';
+import '../../domain/explore/note_search.dart';
+import '../../l10n/l10n.dart';
 import '../state/explore_controller.dart';
+import '../widgets/big_button.dart';
+import '../widgets/details_toggle.dart';
 import '../widgets/find_backup_help.dart';
 import '../widgets/highlighted_text.dart';
 
-/// Read-only companion to the dashboard's merge flow: load one backup,
-/// search its notes, export the currently-filtered list. Mirrors
-/// jwfusion.org's `/explore/` page. Owns its own [ExploreController] and
-/// never touches [MergeController] or the merge engine.
+/// Reads the notes in one backup: browse, search, and save them to a file.
+/// Never changes the backup. Works like Explore on jwfusion.org.
 class ExploreScreen extends StatefulWidget {
-  const ExploreScreen({super.key});
+  const ExploreScreen({super.key, @visibleForTesting this.controller});
+
+  final ExploreController? controller;
 
   @override
   State<ExploreScreen> createState() => _ExploreScreenState();
 }
 
 class _ExploreScreenState extends State<ExploreScreen> {
-  final ExploreController controller = ExploreController();
-  final Set<String> _collapsedGroups = <String>{};
+  late final ExploreController controller =
+      widget.controller ?? ExploreController();
 
   @override
   void initState() {
@@ -27,12 +31,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
   }
 
   void _onChanged() {
-    final saved = controller.exportedPath;
-    if (saved != null) {
-      controller.clearExportedPath();
+    if (controller.takeNotice() case final notice?) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('Saved to $saved')));
+        ..showSnackBar(SnackBar(content: Text(notice(context.l10n))));
     }
     setState(() {});
   }
@@ -46,47 +48,24 @@ class _ExploreScreenState extends State<ExploreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: scheme.surface,
-      appBar: AppBar(title: const Text('Explore Notes')),
+      appBar: AppBar(title: Text(context.l10n.exploreTitle)),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: switch (controller.phase) {
-                ExplorePhase.idle => _IdleView(controller: controller),
-                ExplorePhase.loading => const _LoadingView(),
-                ExplorePhase.error => _ErrorView(controller: controller),
-                ExplorePhase.loaded => _LoadedView(
-                    controller: controller,
-                    collapsedGroups: _collapsedGroups,
-                    onToggleGroup: (key) => setState(() {
-                      if (!_collapsedGroups.add(key)) {
-                        _collapsedGroups.remove(key);
-                      }
-                    }),
-                    onExpandAll: () => setState(_collapsedGroups.clear),
-                    onCollapseAll: () => setState(() {
-                      _collapsedGroups
-                        ..clear()
-                        ..addAll(controller.sortedGroupKeys);
-                    }),
-                  ),
-              },
-            ),
+            child: switch (controller.phase) {
+              ExplorePhase.idle => _IdleView(controller: controller),
+              ExplorePhase.loading => const _LoadingView(),
+              ExplorePhase.error => _ErrorView(controller: controller),
+              ExplorePhase.loaded => _NotesView(controller: controller),
+            },
           ),
         ),
       ),
     );
   }
 }
-
-// ---------------------------------------------------------------------------
-// Idle
-// ---------------------------------------------------------------------------
 
 class _IdleView extends StatelessWidget {
   const _IdleView({required this.controller});
@@ -95,99 +74,88 @@ class _IdleView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
     return Center(
       child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
         child: Column(
-      children: [
-        Text('Browse a backup without merging it',
-            textAlign: TextAlign.center,
-            style: Theme.of(context)
-                .textTheme
-                .headlineSmall
-                ?.copyWith(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        Text(
-          'Load one .jwlibrary file to search its notes and export them - '
-          'nothing is changed or uploaded.',
-          textAlign: TextAlign.center,
-          style: Theme.of(context)
-              .textTheme
-              .bodyLarge
-              ?.copyWith(color: scheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 24),
-        Material(
-          color: scheme.primaryContainer.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(20),
-          child: Semantics(
-            button: true,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: controller.pickAndLoadBackup,
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 40),
-                decoration: BoxDecoration(
+          children: [
+            Text(l10n.exploreHeading,
+                textAlign: TextAlign.center,
+                style: text.headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text(l10n.exploreIntro,
+                textAlign: TextAlign.center,
+                style:
+                    text.bodyLarge?.copyWith(color: scheme.onSurfaceVariant)),
+            const SizedBox(height: 24),
+            Material(
+              color: scheme.primaryContainer.withValues(alpha: 0.35),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(
+                    color: scheme.primary.withValues(alpha: 0.45), width: 2),
+              ),
+              child: Semantics(
+                button: true,
+                child: InkWell(
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                      color: scheme.primary.withValues(alpha: 0.45), width: 2),
-                ),
-                child: Column(
-                  children: [
-                    Icon(Icons.search, size: 56, color: scheme.primary),
-                    const SizedBox(height: 12),
-                    Text('Select Backup File',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 4),
-                    Text('.jwlibrary files',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodyMedium
-                            ?.copyWith(color: scheme.onSurfaceVariant)),
-                  ],
+                  onTap: () => controller.pickAndLoadBackup(
+                    title: l10n.chooseBackup,
+                    monthName:
+                        MaterialLocalizations.of(context).formatMonthYear,
+                  ),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 40),
+                    child: Column(
+                      children: [
+                        Icon(Icons.search, size: 56, color: scheme.primary),
+                        const SizedBox(height: 12),
+                        Text(l10n.chooseBackup,
+                            textAlign: TextAlign.center,
+                            style: text.titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 4),
+                        Text(l10n.jwlibraryFiles,
+                            style: text.bodyMedium
+                                ?.copyWith(color: scheme.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        const FindBackupHelp(),
-      ],
+            const SizedBox(height: 8),
+            const FindBackupHelp(),
+          ],
         ),
       ),
     );
   }
 }
-
-// ---------------------------------------------------------------------------
-// Loading
-// ---------------------------------------------------------------------------
 
 class _LoadingView extends StatelessWidget {
   const _LoadingView();
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          CircularProgressIndicator(),
-          SizedBox(height: 16),
-          Text('Reading backup...'),
+          const CircularProgressIndicator(),
+          const SizedBox(height: 16),
+          Text(context.l10n.readingBackup),
         ],
       ),
     );
   }
 }
-
-// ---------------------------------------------------------------------------
-// Error
-// ---------------------------------------------------------------------------
 
 class _ErrorView extends StatelessWidget {
   const _ErrorView({required this.controller});
@@ -196,69 +164,46 @@ class _ErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.error_outline, size: 56, color: scheme.error),
-          const SizedBox(height: 12),
-          Text(
-            controller.errorMessage ?? 'Something went wrong.',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyLarge,
-          ),
-          if (controller.errorDetail != null) ...[
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: SelectableText(
-                controller.errorDetail!,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          children: [
+            Icon(Icons.error_outline,
+                size: 56, color: Theme.of(context).colorScheme.error),
+            const SizedBox(height: 12),
+            Text((controller.errorMessage ?? (l) => l.wentWrong)(l10n),
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-              ),
-            ),
+                style: Theme.of(context).textTheme.bodyLarge),
+            if (controller.errorDetail case final detail?)
+              DetailsToggle([detail]),
+            const SizedBox(height: 20),
+            BigButton(label: l10n.tryAgain, onPressed: controller.reset),
           ],
-          const SizedBox(height: 20),
-          FilledButton(
-            onPressed: controller.reset,
-            child: const Text('Try Again'),
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
-// ---------------------------------------------------------------------------
-// Loaded - stateful so the search field keeps its own TextEditingController
-// across the rebuilds ExploreController's notifyListeners() triggers.
-// ---------------------------------------------------------------------------
-
-class _LoadedView extends StatefulWidget {
-  const _LoadedView({
-    required this.controller,
-    required this.collapsedGroups,
-    required this.onToggleGroup,
-    required this.onExpandAll,
-    required this.onCollapseAll,
-  });
+/// The notes, grouped by where they belong. Everything scrolls together, so
+/// the notes keep the whole screen on a phone or with large text.
+class _NotesView extends StatefulWidget {
+  const _NotesView({required this.controller});
 
   final ExploreController controller;
-  final Set<String> collapsedGroups;
-  final void Function(String groupKey) onToggleGroup;
-  final VoidCallback onExpandAll;
-  final VoidCallback onCollapseAll;
 
   @override
-  State<_LoadedView> createState() => _LoadedViewState();
+  State<_NotesView> createState() => _NotesViewState();
 }
 
-class _LoadedViewState extends State<_LoadedView> {
-  late final TextEditingController _searchText =
-      TextEditingController(text: widget.controller.filterText);
+class _NotesViewState extends State<_NotesView> {
+  final TextEditingController _searchText = TextEditingController();
+  final Set<String?> _collapsed = <String?>{};
+
+  /// Long notes opened with "Show more".
+  final Set<NoteEntry> _expanded = <NoteEntry>{};
 
   @override
   void dispose() {
@@ -268,210 +213,260 @@ class _LoadedViewState extends State<_LoadedView> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final controller = widget.controller;
     final search = controller.search;
-    final filtered = controller.filteredNotes;
-    final byGroup = <String, List<NoteEntry>>{};
-    for (final n in filtered) {
-      byGroup.putIfAbsent(n.groupKey, () => <NoteEntry>[]).add(n);
+    final notes = controller.filteredNotes;
+    final groups = <String?, List<NoteEntry>>{};
+    for (final note in notes) {
+      (groups[note.reference] ??= <NoteEntry>[]).add(note);
     }
-    final groupKeys = byGroup.keys.toList()..sort();
+    final names = groups.keys.toList()..sort(compareReferences);
+    // One row per group name and per open note, so that only the rows on
+    // screen are built.
+    final rows = <Object?>[
+      for (final name in names) ...[
+        (group: name),
+        if (!_collapsed.contains(name)) ...groups[name]!,
+      ],
+    ];
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+          sliver: SliverToBoxAdapter(child: _header(context, notes, names)),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          sliver: SliverList.builder(
+            itemCount: rows.length,
+            itemBuilder: (context, index) => switch (rows[index]) {
+              final NoteEntry note => _NoteTile(
+                  note: note,
+                  search: search,
+                  expanded: _expanded.contains(note),
+                  onToggle: () => setState(() {
+                    if (!_expanded.remove(note)) _expanded.add(note);
+                  }),
+                ),
+              (group: final String? name) => _groupTile(context, name, search),
+              _ => null,
+            },
+          ),
+        ),
+      ],
+    );
+  }
 
+  Widget _header(
+      BuildContext context, List<NoteEntry> notes, List<String?> names) {
+    final l10n = context.l10n;
+    final controller = widget.controller;
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final quiet = text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant);
+    final total = l10n.noteCount(controller.allNotes.length);
+    if (controller.allNotes.isEmpty) {
+      return Column(
+        children: [
+          const SizedBox(height: 24),
+          Text(l10n.exploreEmpty,
+              textAlign: TextAlign.center, style: text.bodyLarge),
+          const SizedBox(height: 20),
+          BigButton(label: l10n.changeFile, onPressed: controller.reset),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
           children: [
-            Expanded(
-              child: Text(
-                controller.sourceFileName,
+            Text(controller.sourceFileName,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w600),
-              ),
-            ),
+                style: text.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w600)),
             TextButton(
-              onPressed: controller.reset,
-              child: const Text('Change file'),
-            ),
+                onPressed: controller.reset, child: Text(l10n.changeFile)),
           ],
         ),
-        const SizedBox(height: 12),
-        // Material 3's own search field: elevated pill shape, proper
-        // leading/trailing icon slots, correct theming for light and dark -
-        // the "real search window" look, not a plain bordered text box.
+        const SizedBox(height: 8),
         SearchBar(
           controller: _searchText,
-          autoFocus: true,
-          hintText: 'Filter notes by keyword...',
+          hintText: l10n.searchNotes,
           leading: const Icon(Icons.search),
           trailing: [
             if (_searchText.text.isNotEmpty)
               IconButton(
-                tooltip: 'Clear search',
+                tooltip: l10n.clearSearch,
                 icon: const Icon(Icons.clear),
                 onPressed: () {
                   _searchText.clear();
                   controller.setFilter('');
-                  setState(() {});
                 },
               ),
           ],
-          onChanged: (value) {
-            controller.setFilter(value);
-            setState(() {}); // refresh the trailing clear-button visibility
-          },
-        ),
-        const SizedBox(height: 6),
-        Text(
-          search.isEmpty
-              ? '${controller.allNotes.length} note'
-                  '${controller.allNotes.length == 1 ? '' : 's'}'
-              : '${filtered.length} of ${controller.allNotes.length} notes match',
-          style: Theme.of(context)
-              .textTheme
-              .bodySmall
-              ?.copyWith(color: scheme.onSurfaceVariant),
+          onChanged: controller.setFilter,
         ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            TextButton(
-                onPressed: widget.onExpandAll,
-                child: const Text('Expand all')),
-            TextButton(
-                onPressed: widget.onCollapseAll,
-                child: const Text('Collapse all')),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Expanded(
-          child: filtered.isEmpty
-              ? Center(
-                  child: Text(
-                    'No notes match that filter.',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodyLarge
-                        ?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                )
-              : ListView.builder(
-                  itemCount: groupKeys.length,
-                  itemBuilder: (context, index) {
-                    final key = groupKeys[index];
-                    final notes = byGroup[key]!;
-                    final collapsed = widget.collapsedGroups.contains(key);
-                    return Card(
-                      elevation: 0,
-                      color: scheme.primaryContainer.withValues(alpha: 0.14),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          ListTile(
-                            title: HighlightedText(
-                              key,
-                              matches: search.matchesIn(key),
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w600),
-                            ),
-                            trailing: Icon(collapsed
-                                ? Icons.expand_more
-                                : Icons.expand_less),
-                            onTap: () => widget.onToggleGroup(key),
-                          ),
-                          if (!collapsed)
-                            ...notes.map((n) => Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                      16, 0, 16, 12),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      if (n.title.isNotEmpty)
-                                        HighlightedText(
-                                          n.title,
-                                          matches: search.matchesIn(n.title),
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w500),
-                                        ),
-                                      if (n.content.isNotEmpty)
-                                        HighlightedText(
-                                          n.content,
-                                          matches:
-                                              search.matchesIn(n.content),
-                                          maxLines: 3,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      if (n.tags.isNotEmpty)
-                                        Padding(
-                                          padding:
-                                              const EdgeInsets.only(top: 4),
-                                          child: HighlightedText(
-                                            n.tags.join(', '),
-                                            matches: search
-                                                .matchesIn(n.tags.join(', ')),
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall
-                                                ?.copyWith(
-                                                    color: scheme
-                                                        .onSurfaceVariant),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                )),
-                        ],
-                      ),
-                    );
-                  },
+        Text(
+            controller.search.isEmpty
+                ? total
+                : l10n.matchCount(notes.length, total),
+            style: quiet),
+        if (notes.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Text(l10n.noMatches, style: text.bodyLarge),
+          )
+        else ...[
+          const SizedBox(height: 12),
+          Text(l10n.exportHint, style: quiet),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (format, label) in [
+                (ExportFormat.md, l10n.exportMarkdown),
+                (ExportFormat.csv, l10n.exportCsv),
+                (ExportFormat.json, l10n.exportJson),
+              ])
+                OutlinedButton.icon(
+                  onPressed: () => controller.exportAs(format,
+                      title: l10n.dialogSaveNotes),
+                  icon: const Icon(Icons.download_outlined),
+                  label: Text(label),
                 ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          "Exports whatever's currently shown above - filter first to "
-          'export just a subset.',
-          style: Theme.of(context)
-              .textTheme
-              .bodySmall
-              ?.copyWith(color: scheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            OutlinedButton.icon(
-              onPressed: controller.hasResults
-                  ? () => controller.exportAs(ExportFormat.markdown)
-                  : null,
-              icon: const Icon(Icons.download_outlined),
-              label: const Text('Export Markdown'),
-            ),
-            OutlinedButton.icon(
-              onPressed: controller.hasResults
-                  ? () => controller.exportAs(ExportFormat.csv)
-                  : null,
-              icon: const Icon(Icons.download_outlined),
-              label: const Text('Export CSV'),
-            ),
-            OutlinedButton.icon(
-              onPressed: controller.hasResults
-                  ? () => controller.exportAs(ExportFormat.json)
-                  : null,
-              icon: const Icon(Icons.download_outlined),
-              label: const Text('Export JSON'),
-            ),
-          ],
-        ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            children: [
+              TextButton(
+                  onPressed: () => setState(_collapsed.clear),
+                  child: Text(l10n.expandAll)),
+              TextButton(
+                  onPressed: () => setState(() => _collapsed.addAll(names)),
+                  child: Text(l10n.collapseAll)),
+            ],
+          ),
+        ],
       ],
     );
+  }
+
+  Widget _groupTile(BuildContext context, String? name, NoteSearch search) {
+    final collapsed = _collapsed.contains(name);
+    return Card(
+      elevation: 0,
+      color: Theme.of(context)
+          .colorScheme
+          .primaryContainer
+          .withValues(alpha: 0.3),
+      margin: const EdgeInsets.only(top: 8),
+      child: ListTile(
+        title: HighlightedText(
+          name ?? context.l10n.noPlace,
+          matches: name == null ? const [] : search.matchesIn(name),
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        trailing: Icon(collapsed ? Icons.expand_more : Icons.expand_less,
+            semanticLabel: collapsed
+                ? context.l10n.showMore
+                : context.l10n.showLess),
+        onTap: () => setState(() {
+          if (!_collapsed.remove(name)) _collapsed.add(name);
+        }),
+      ),
+    );
+  }
+}
+
+class _NoteTile extends StatelessWidget {
+  const _NoteTile({
+    required this.note,
+    required this.search,
+    required this.expanded,
+    required this.onToggle,
+  });
+
+  static const _shortLines = 3;
+
+  final NoteEntry note;
+  final NoteSearch search;
+  final bool expanded;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final tags = note.tags.join(', ');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (note.title.isNotEmpty)
+            HighlightedText(
+              note.title,
+              matches: search.matchesIn(note.title),
+              style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+            ),
+          if (note.content.isNotEmpty)
+            LayoutBuilder(builder: (context, constraints) {
+              final style = text.bodyMedium;
+              // A search shows whole notes: the word it found may be far down.
+              final long = search.isEmpty &&
+                  _isLong(context, style, constraints.maxWidth);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  HighlightedText(
+                    note.content,
+                    matches: search.matchesIn(note.content),
+                    style: style,
+                    maxLines: long && !expanded ? _shortLines : null,
+                  ),
+                  if (long)
+                    TextButton(
+                      onPressed: onToggle,
+                      style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          padding: EdgeInsets.zero),
+                      child: Text(expanded ? l10n.showLess : l10n.showMore),
+                    ),
+                ],
+              );
+            }),
+          if (tags.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: HighlightedText(
+                tags,
+                matches: search.matchesIn(tags),
+                style: text.bodySmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  bool _isLong(BuildContext context, TextStyle? style, double width) {
+    final painter = TextPainter(
+      text: TextSpan(text: note.content, style: style),
+      maxLines: _shortLines,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width);
+    final long = painter.didExceedMaxLines;
+    painter.dispose();
+    return long;
   }
 }

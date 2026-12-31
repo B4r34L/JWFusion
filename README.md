@@ -3,8 +3,8 @@
 Cross-platform merger for `.jwlibrary` backup files. Select multiple backups,
 merge them without losing data, export one unified backup.
 
-Targets: **Windows Desktop** and **Android** now; iOS/macOS later (the engine
-is pure Dart and already platform-agnostic).
+Targets: **Windows** and **Android**. iPhone, iPad and other computers use the
+web app at https://jwfusion.org.
 
 📲 **Available on Google Play:** https://play.google.com/store/apps/details?id=com.b4r34l.jwfusion
 
@@ -12,58 +12,43 @@ is pure Dart and already platform-agnostic).
 
 ```
 lib/
-  domain/            Pure Dart business logic - no Flutter imports
-    merge/
-      jw_merge_engine.dart    The Smart Merge engine (core of the app)
-      backup_manifest.dart    manifest.json parsing/generation
-      merge_report.dart       Result/statistics types
-    explore/
-      backup_reader.dart      Read-only note extraction from one backup
-      note_entry.dart         Note model for Explore
-      note_exporter.dart      Markdown/CSV/JSON export of notes
-      note_search.dart        Word-boundary note search + highlighting
-    settings/
-      app_settings.dart       Persisted preferences (theme, walkthrough, ...)
-  infrastructure/    Adapters touching the platform
-    archive/
-      jwlibrary_archive.dart  ZIP extract/repack for .jwlibrary files
-                                (size/entry limits, zip-slip protection)
-    platform/
-      backup_io.dart          File picking and saving. Android save uses
-                                its own SAF MethodChannel (see the comment
-                                there - do not route it back through
-                                file_picker without on-device QA)
-      play_review.dart        One-time Google Play review card, requested
-                                after the first saved merge (Android only)
-  presentation/
-    screens/         dashboard (merge), explore (browse/export notes),
-                     settings, first-launch walkthrough
-    state/           merge_controller, explore_controller
-    widgets/         highlighted_text
-  main.dart          App entry point
+  domain/            Business rules, no Flutter imports
+    merge/           The merge engine (jw_merge_engine.dart), its report,
+                     the manifest
+    explore/         Reading, searching and exporting the notes of one backup
+    settings/        Saved preferences
+  infrastructure/    Files and the platform: ZIP reading/writing with size
+                     limits, pickers, sharing in and out, temporary copies,
+                     Google Play, Windows updates
+  l10n/              Every text on screen: English, Spanish, Portuguese
+  presentation/      Screens, their state, shared widgets
+  main.dart
 bin/
-  jw_fusion_cli.dart Console merge harness (same engine, no UI)
-test/                Merge-engine, archive-safety, security and schema
-                     tests on synthetic fixture backups (no real data)
+  jw_fusion_cli.dart The same engine from a terminal
+test/                Made-up backups only, never real ones
+  merge_cases.json   Cases the website's merge engine must pass too
 ```
+
+The website and web app are in their own repository. The rules for merging
+and Explore exist there a second time, in JavaScript: change both, and keep
+`merge_cases.json` the same in both.
 
 ## Features
 
-- **Merge** multiple `.jwlibrary` backups into one (see below), with
-  drag-and-drop on desktop, a live progress/cancel UI, and a per-category
-  result breakdown. Original backup files are never modified.
-- **Explore Notes**: open a single backup read-only, browse and search its
-  notes (word-boundary search with highlighting), and export the filtered
-  list as Markdown, CSV, or JSON.
-- First-launch walkthrough, settings (theme follows the OS by default),
-  merging fully offline, no data collected.
+- **Merge** two or more backups into one. The original files are never
+  changed. The result says what was added and which choices were made.
+- **Share into the app (Android)**: share or send backups from another app
+  to JW Fusion, and they are added to the list.
+- **Explore Notes**: open one backup to read, search and export its notes
+  (Markdown, CSV, JSON). Nothing in it is changed.
+- English, Spanish and Portuguese, following the device or set in Settings.
+- Nothing is uploaded. The unpacked copies of backups are deleted when a
+  merge is finished or cancelled, or else when the app next starts.
 - **Update alert (Windows only)**: when it opens, the app reads
   `https://jwfusion.org/windows-version.json` and offers a download if there
   is a newer version. "Check for updates" in Settings does the same on
-  request, and also says when this version is the latest. Nothing about the user or their backups is sent, and
-  without internet the check is skipped. The Android app makes no network
-  calls; Google Play updates it, and "Check on Google Play" in Settings opens
-  the app's page there.
+  request. Nothing about the user or their backups is sent. The Android app
+  makes no network calls; Google Play updates it.
 
 ## How the Smart Merge works
 
@@ -75,11 +60,12 @@ test/                Merge-engine, archive-safety, security and schema
    matched by **natural keys**, never raw integer ids:
    Note -> `Guid`, UserMark -> `UserMarkGuid`, Tag -> `(Type, Name)`,
    Location -> its schema UNIQUE tuples, IndependentMedia -> content `Hash`,
-   Bookmark -> `(PublicationLocationId, Slot)`, InputField ->
+   Bookmark -> the place it marks, InputField ->
    `(LocationId, TextTag)`, PlaylistItem -> full content signature.
 4. New records get freshly incremented primary keys with all foreign keys
    remapped. Conflicts resolve by **latest timestamp wins**
-   (`Note.LastModified`, `UserMark.Version`; otherwise the newer backup).
+   (`Note.LastModified`, `UserMark.Version`; otherwise the newer backup). An
+   empty text box never replaces an answer typed on another device.
 5. Bookmark slot collisions move the older bookmark to a free slot (0-9)
    instead of deleting it.
 6. Orphaned rows that JW Library itself sometimes leaves in real backups
@@ -147,42 +133,19 @@ flutter analyze
 The merge runs in a background isolate, so the window stays responsive.
 Requires Dart ^3.13 / Flutter >=3.47 (CI pins Flutter 3.50.4).
 
-## Roadmap
+## Releasing
 
-- [x] Phase 1 - Project structure & dependencies
-- [x] Phase 2 - Pure Dart merge engine + CLI verification
-- [x] Phase 3 - Windows desktop GUI (idle / processing / success states)
-- [x] Phase 4 - Android build, storage permissions, responsive layout
-
-### Efficiency & UI improvements (in progress)
-
-- [x] Merge engine uses cached prepared statements for per-row inserts/updates
-      instead of re-parsing SQL on every row
-- [x] `VACUUM` only runs when the merge actually removed/changed enough data
-      to be worth the full database rewrite
-- [x] App follows the OS light/dark setting instead of always rendering light
-- [x] Drag-and-drop: drop `.jwlibrary` files anywhere on the idle screen
-- [x] Cancel button while a merge is processing (stops and discards, original
-      backups untouched either way)
-- [x] Settings screen (theme; the `askUserOnConflict` toggle is shown
-      disabled - conflict-resolution UI is a future feature, merges always
-      keep the most recently changed record)
-- [x] Success screen shows a friendly per-category breakdown (Notes,
-      Highlights, Bookmarks, Tags, Playlists) instead of one combined total
-
-### Play Store release checklist
-
-- [x] Real applicationId (`com.b4r34l.jwfusion`, was `com.example.jw_fusion`)
-- [x] Generate upload keystore + `android/key.properties`
-- [x] Replace the default Flutter launcher icon with real app branding
-- [x] Build and upload an `.aab`, not the `.apk` (`flutter build appbundle`)
-- [x] Privacy policy URL + Data Safety form (Android app makes no network calls /
-      collects no data)
-- [x] Store listing: screenshots, feature graphic, description (includes the
-      "not affiliated with Watch Tower Bible and Tract Society" disclaimer
-      from the Legal section below)
-
-Live on Google Play since Nov 2026: https://play.google.com/store/apps/details?id=com.b4r34l.jwfusion
+- Google Play version codes are permanent: check the highest one in Play
+  Console before raising the number in `pubspec.yaml`.
+- Upload an `.aab` (`flutter build appbundle`), and check its signer first:
+  without `android/key.properties` the build silently uses the debug key.
+- Android must save through our own code in `MainActivity.kt`, not through
+  file_picker, which adds a second `.zip` to the name.
+- Windows: raise `MyAppVersion` in `windows/installer/jwfusion_installer.iss`
+  too. The website's `windows-version.json` and download links change only
+  once the new installer is there.
+- Release notes: [RELEASE_NOTES.md](RELEASE_NOTES.md). Keep `privacy.md` where
+  it is, Google Play links to it.
 
 ## Legal
 

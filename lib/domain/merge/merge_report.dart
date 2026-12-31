@@ -1,39 +1,61 @@
-/// A friendly, user-facing rollup of raw table results - e.g. "Highlights"
-/// for the `UserMark` table.
-class CategorySummary {
-  const CategorySummary(this.label, this.added, this.updated);
+/// The groups the results screen counts, in display order. Each one is
+/// something people know from JW Library, so places (`Location`) and the
+/// parts of a highlight or playlist item are left out.
+enum MergeCategory {
+  notes(['Note']),
+  highlights(['UserMark']),
+  bookmarks(['Bookmark']),
+  typedAnswers(['InputField']),
+  tags(['Tag']),
+  taggedItems(['TagMap']),
+  playlists([]),
+  playlistItems(['PlaylistItem']),
+  photosAndFiles(['IndependentMedia']);
 
-  final String label;
-  final int added;
-  final int updated;
+  const MergeCategory(this.tables);
 
-  int get total => added + updated;
+  final List<String> tables;
 }
 
-/// Raw table names grouped into the categories a JW Library user would
-/// actually recognise. Order here is the display order.
-const Map<String, List<String>> _categoryTables = <String, List<String>>{
-  'Notes': ['Note'],
-  'Highlights': ['UserMark'],
-  'Bookmarks': ['Bookmark'],
-  'Tags': ['Tag'],
-  'Tag assignments': ['TagMap'],
-  'Playlists': [],
-  'Playlist items': [
-    'PlaylistItem',
-    'PlaylistItemAccuracy',
-    'PlaylistItemIndependentMediaMap',
-    'PlaylistItemLocationMap',
-    'PlaylistItemMarker',
-    'PlaylistItemMarkerBibleVerseMap',
-    'PlaylistItemMarkerParagraphMap',
-  ],
-};
+class CategorySummary {
+  const CategorySummary(this.category, this.added, this.updated);
 
-/// Tables that only hold part of a record already counted above. A highlight
-/// is one `UserMark` row plus a `BlockRange` row for each stretch of text it
-/// covers, so counting the ranges too would report more highlights than exist.
-const Set<String> _uncountedTables = <String>{'BlockRange'};
+  final MergeCategory category;
+  final int added;
+  final int updated;
+}
+
+/// What happened to people's own words and marks that they should hear about,
+/// in the order the results screen lists them. The website counts the same
+/// things under the same names.
+enum MergeNotice {
+  /// A note had different text in two backups; the later edit was kept.
+  notesDiffer,
+
+  /// A text box had different answers; the newer backup's was kept.
+  answersDiffer,
+
+  /// The same words were highlighted on two devices; one highlight was kept.
+  highlightsCombined,
+
+  /// A publication had no bookmark slot left.
+  bookmarksFull,
+
+  /// A highlight's place could not be matched.
+  highlightsSkipped,
+
+  /// A note's text was kept, but not the place it belongs to.
+  notesDetached,
+
+  /// Playlists use an old layout.
+  playlistsSkipped,
+
+  /// No backup had a photo or other file that one of them mentions.
+  mediaMissing,
+
+  /// Something the newest backup's layout has no place for.
+  dataLeftOut,
+}
 
 /// Per-table merge counters.
 class TableCounts {
@@ -62,18 +84,25 @@ class SourceSummary {
   final bool isBase;
 }
 
-/// Result of a completed merge, suitable for console output (Phase 2)
-/// and for rendering in the UI (Phase 3).
+/// Result of a completed merge, for the results screen and the command line.
 class MergeReport {
   MergeReport();
 
   final Map<String, TableCounts> tables = <String, TableCounts>{};
+
+  /// Technical details in English, for "Show details" and for support.
+  /// [noticeCounts] is what people need to know.
   final List<String> warnings = <String>[];
+  final Map<MergeNotice, Set<String>> _notices = <MergeNotice, Set<String>>{};
   final List<SourceSummary> sources = <SourceSummary>[];
 
   String outputPath = '';
   Duration elapsed = Duration.zero;
   bool integrityOk = false;
+
+  /// What the merged backup holds.
+  int totalNotes = 0;
+  int totalHighlights = 0;
 
   /// How many of the added `Tag` rows are playlists, and how many of the
   /// added `TagMap` rows put an item in a playlist. JW Library keeps
@@ -81,46 +110,37 @@ class MergeReport {
   int playlistsAdded = 0;
   int playlistEntriesAdded = 0;
 
+  /// [record] names the note, highlight, ..., so that one that differs in
+  /// three backups counts once.
+  void notice(MergeNotice kind, String record) =>
+      (_notices[kind] ??= <String>{}).add(record);
+
+  Map<MergeNotice, int> get noticeCounts => <MergeNotice, int>{
+        for (final kind in MergeNotice.values)
+          if (_notices[kind] case final records?) kind: records.length,
+      };
+
   TableCounts counts(String table) =>
       tables.putIfAbsent(table, TableCounts.new);
 
-  /// Rolls the raw per-table counts up into a handful of categories a user
-  /// would recognise from JW Library (Notes, Highlights, Bookmarks, Tags,
-  /// Playlists, ...), in a fixed display order. Categories with no activity are
-  /// left out. Anything not covered by a named category (Location,
-  /// IndependentMedia, InputField, ...) is folded into "Other data", except
-  /// [_uncountedTables], which are left out entirely.
+  /// What the merge changed, without the groups where nothing did.
   List<CategorySummary> categorySummaries() {
-    final claimed = <String>{};
     final result = <CategorySummary>[];
-
-    _categoryTables.forEach((label, tableNames) {
-      var added = 0;
+    for (final category in MergeCategory.values) {
+      var added = switch (category) {
+        MergeCategory.tags => -playlistsAdded,
+        MergeCategory.taggedItems => -playlistEntriesAdded,
+        MergeCategory.playlists => playlistsAdded,
+        _ => 0,
+      };
       var updated = 0;
-      for (final name in tableNames) {
-        final counts = tables[name];
-        if (counts == null) continue;
-        added += counts.added;
-        updated += counts.updated;
-        claimed.add(name);
+      for (final table in category.tables) {
+        added += tables[table]?.added ?? 0;
+        updated += tables[table]?.updated ?? 0;
       }
-      if (label == 'Tags') added -= playlistsAdded;
-      if (label == 'Tag assignments') added -= playlistEntriesAdded;
-      if (label == 'Playlists') added += playlistsAdded;
       if (added > 0 || updated > 0) {
-        result.add(CategorySummary(label, added, updated));
+        result.add(CategorySummary(category, added, updated));
       }
-    });
-
-    var otherAdded = 0;
-    var otherUpdated = 0;
-    tables.forEach((name, counts) {
-      if (claimed.contains(name) || _uncountedTables.contains(name)) return;
-      otherAdded += counts.added;
-      otherUpdated += counts.updated;
-    });
-    if (otherAdded > 0 || otherUpdated > 0) {
-      result.add(CategorySummary('Other data', otherAdded, otherUpdated));
     }
     return result;
   }
@@ -139,6 +159,8 @@ class MergeReport {
     for (final name in names) {
       buffer.writeln('  ${name.padRight(28)} ${tables[name]}');
     }
+    noticeCounts.forEach(
+        (kind, count) => buffer.writeln('Notice: ${kind.name} $count'));
     if (warnings.isEmpty) {
       buffer.writeln('Warnings: none');
     } else {

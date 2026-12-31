@@ -21,7 +21,7 @@ class NumberedSteps extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SizedBox(
-                  width: 28,
+                  width: MediaQuery.textScalerOf(context).scale(28),
                   child: Text('${index + 1}.',
                       style: style?.copyWith(
                           color: scheme.primary, fontWeight: FontWeight.w700)),

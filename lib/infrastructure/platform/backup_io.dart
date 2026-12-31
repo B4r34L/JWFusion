@@ -2,7 +2,10 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+
+import 'work_folder.dart';
 
 /// Whether [path]'s name looks like a backup this app should try to open.
 ///
@@ -19,49 +22,53 @@ bool isAcceptedBackupPath(String path) {
   return lower.endsWith('.jwlibrary') || lower.endsWith('.zip');
 }
 
-/// Platform adapter for picking backup files, providing scratch space, and
-/// saving the merged result. Keeps every platform difference out of the
-/// domain layer and the UI.
+/// Picking backups, scratch space and saving files. Keeps every platform
+/// difference out of the domain layer and the UI.
 class BackupIo {
   const BackupIo();
 
-  /// Lets the user pick one or more `.jwlibrary` files.
-  /// Returns absolute paths (empty list if the user cancelled).
-  Future<List<String>> pickBackupFiles() async {
-    // file_picker 13.x: pickFiles() is multi-select by definition (the
-    // old allowMultiple flag is gone; pickFile() is the single-select
-    // call) and returns an empty list when the user cancels.
-    final List<PlatformFile> files;
-    if (Platform.isAndroid || Platform.isIOS) {
-      // Mobile pickers filter by MIME type; the .jwlibrary extension has no
-      // registered MIME type, so show all files rather than none.
-      files = await FilePicker.pickFiles(
-        type: FileType.any,
-        dialogTitle: 'Choose your backup files',
-      );
-    } else {
-      files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['jwlibrary'],
-        dialogTitle: 'Choose your backup files',
-      );
-    }
-    return files
-        .map((file) => file.path)
-        .whereType<String>()
-        .where(isAcceptedBackupPath)
-        .toList();
+  static final Future<WorkFolder> _workFolder =
+      getTemporaryDirectory().then(WorkFolder.new);
+
+  /// Phones give the app a copy of what was picked, not the file itself.
+  static final bool _picksAreCopies = Platform.isAndroid || Platform.isIOS;
+
+  // Phone pickers filter by MIME type, and .jwlibrary has none.
+  static final FileType _type =
+      _picksAreCopies ? FileType.any : FileType.custom;
+  static final List<String>? _extensions =
+      _picksAreCopies ? null : const ['jwlibrary'];
+
+  /// Lets the user pick one or more backups. Empty if they cancelled.
+  Future<List<String>> pickBackupFiles(String title) async {
+    final files = await FilePicker.pickFiles(
+        type: _type, allowedExtensions: _extensions, dialogTitle: title);
+    return files.map((file) => file.path).whereType<String>().toList();
   }
 
-  /// Temp directory for extraction and the intermediate merged file.
-  /// Uses the app cache directory, which maps to the internal app cache on
-  /// Android and the user temp directory on desktop.
-  Future<Directory> workDirectory() => getTemporaryDirectory();
+  /// Lets the user pick one backup. Null if they cancelled.
+  Future<String?> pickBackupFile(String title) async {
+    final file = await FilePicker.pickFile(
+        type: _type, allowedExtensions: _extensions, dialogTitle: title);
+    return file?.path;
+  }
+
+  /// A new folder for one merge or one reading. The caller deletes it.
+  Future<Directory> workDirectory() async =>
+      (await (await _workFolder).open()).createTemp('work_');
+
+  /// Deletes a picked or received backup that the app no longer needs, if
+  /// [path] is the app's own copy. Never a file of the user's.
+  Future<void> discardCopy(String path) async {
+    if (!_picksAreCopies) return;
+    final cache = (await getTemporaryDirectory()).path;
+    if (p.isWithin(cache, path)) await deleteQuietly(File(path));
+  }
 
   /// Asks the user where to save [mergedTempPath] and writes it there.
   /// Returns the destination the user chose, or null if they cancelled.
   Future<String?> saveMergedFile(
-      String mergedTempPath, String suggestedName) async {
+      String mergedTempPath, String suggestedName, String title) async {
     // file_picker requires `bytes` on every platform and writes the
     // file itself (SAF on mobile, direct write on desktop).
     final bytes = await File(mergedTempPath).readAsBytes();
@@ -88,7 +95,7 @@ class BackupIo {
     final saved = await FilePicker.saveFile(
       fileName: suggestedName,
       bytes: bytes,
-      dialogTitle: 'Save your merged backup',
+      dialogTitle: title,
       darwinOptions: const DarwinOptions(saveExtensions: ['jwlibrary']),
       windowsOptions: const WindowsOptions(saveExtensions: ['jwlibrary']),
       linuxOptions: const LinuxOptions(saveExtensions: ['jwlibrary']),
@@ -108,5 +115,22 @@ class BackupIo {
       await File(mergedTempPath).copy(destination);
     }
     return destination;
+  }
+
+  /// Asks where to save the notes in [bytes]. False if the user cancelled.
+  /// Unlike a backup, these file types are known to Android, so the plugin
+  /// keeps their names.
+  Future<bool> saveNotes(
+      Uint8List bytes, String suggestedName, String title) async {
+    final extensions = [p.extension(suggestedName).substring(1)];
+    return await FilePicker.saveFile(
+          fileName: suggestedName,
+          bytes: bytes,
+          dialogTitle: title,
+          darwinOptions: DarwinOptions(saveExtensions: extensions),
+          windowsOptions: WindowsOptions(saveExtensions: extensions),
+          linuxOptions: LinuxOptions(saveExtensions: extensions),
+        ) !=
+        null;
   }
 }

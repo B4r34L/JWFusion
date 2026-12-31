@@ -14,6 +14,7 @@ import 'package:jw_fusion/infrastructure/archive/backup_details.dart';
 import 'package:jw_fusion/infrastructure/platform/share_backup.dart';
 import 'package:jw_fusion/presentation/screens/dashboard_screen.dart';
 import 'package:jw_fusion/presentation/screens/explore_screen.dart';
+import 'package:jw_fusion/presentation/screens/result_view.dart';
 import 'package:jw_fusion/presentation/state/merge_controller.dart';
 import 'package:jw_fusion/presentation/widgets/find_backup_help.dart';
 import 'package:path/path.dart' as p;
@@ -132,7 +133,7 @@ void main() {
           .addAll(['a.jwlibrary', 'b.jwlibrary', 'c.jwlibrary']);
       await tester.pumpWidget(MaterialApp(
           home: DashboardScreen(key: UniqueKey(), controller: controller)));
-      expect(find.text('Merge 3 Backups').hitTestable(), findsOneWidget);
+      expect(find.text('Merge 3 backups').hitTestable(), findsOneWidget);
       if (size.height > 600) {
         expect(find.text('b.jwlibrary').hitTestable(), findsOneWidget);
       }

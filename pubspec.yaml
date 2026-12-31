@@ -1,7 +1,7 @@
 name: jw_fusion
 description: Merge multiple .jwlibrary backup files into one unified backup without losing data.
 publish_to: 'none'
-version: 0.4.2+10
+version: 0.4.3+11
 
 environment:
   sdk: ^3.13.0
@@ -10,6 +10,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any  # Pinned by flutter_localizations
 
   # SQLite (FFI bindings; 3.x bundles the native library via build hooks,
   # so sqlite3_flutter_libs is no longer needed)
@@ -31,7 +34,7 @@ dependencies:
   # SHA-256 hash for manifest.json integrity field - pure Dart
   crypto: ^3.0.8
 
-  # Persists AppSettings (askUserOnConflict, deviceName) across app restarts
+  # Persists AppSettings (theme, language) across app restarts
   shared_preferences: ^2.5.6
 
   # Opens the update download in the browser. Only the Windows half of
@@ -46,3 +49,4 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  generate: true

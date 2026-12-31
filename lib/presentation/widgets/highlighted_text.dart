@@ -13,17 +13,17 @@ class HighlightedText extends StatelessWidget {
     required this.matches,
     this.style,
     this.maxLines,
-    this.overflow,
   });
 
   final String text;
   final List<TextMatch> matches;
   final TextStyle? style;
   final int? maxLines;
-  final TextOverflow? overflow;
 
   @override
   Widget build(BuildContext context) {
+    // Without a number of lines, an ellipsis would cut after the first one.
+    final overflow = maxLines == null ? null : TextOverflow.ellipsis;
     if (matches.isEmpty) {
       return Text(text, style: style, maxLines: maxLines, overflow: overflow);
     }
@@ -51,7 +51,7 @@ class HighlightedText extends StatelessWidget {
     return Text.rich(
       TextSpan(children: spans),
       maxLines: maxLines,
-      overflow: overflow ?? TextOverflow.clip,
+      overflow: overflow,
     );
   }
 }

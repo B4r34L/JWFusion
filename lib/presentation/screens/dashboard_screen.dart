@@ -5,48 +5,18 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
-import '../../domain/merge/merge_report.dart';
 import '../../infrastructure/platform/play_review.dart';
-import '../../infrastructure/platform/share_backup.dart';
+import '../../infrastructure/platform/received_backups.dart';
 import '../../infrastructure/platform/windows_update.dart';
+import '../../l10n/l10n.dart';
 import '../state/merge_controller.dart';
+import '../widgets/big_button.dart';
+import '../widgets/details_toggle.dart';
 import '../widgets/find_backup_help.dart';
-import '../widgets/numbered_steps.dart';
 import '../widgets/update_card.dart';
 import 'explore_screen.dart';
+import 'result_view.dart';
 import 'settings_screen.dart';
-
-const _monthAbbrev = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
-
-/// e.g. "Jul 28, 2026". No `intl` dependency needed for one format.
-String _friendlyDate(DateTime date) =>
-    '${_monthAbbrev[date.month - 1]} ${date.day}, ${date.year}';
-
-/// Turns whatever [BackupIo.saveMergedFile] returned into something worth
-/// showing on the success screen. On desktop it's a real filesystem path,
-/// so the full path stays useful. On Android/iOS it's a raw SAF content URI
-/// (e.g. `/document/raw:/storage/emulated/0/Download/...`) - QA correctly
-/// flagged that showing that verbatim looks broken. There's no reliable way
-/// to turn an arbitrary content URI back into a friendly folder name across
-/// every Android vendor/version, so rather than guess and risk showing
-/// something *wrong*, mobile just confirms the file name it's confident
-/// about.
-String _friendlySavedLocation(String savedPath) {
-  if (Platform.isAndroid || Platform.isIOS) {
-    final name = p.basename(savedPath);
-    // A real filename won't contain URI-encoding leftovers; if it does,
-    // this wasn't a clean path segment and isn't worth showing at all.
-    final looksLikeAFileName =
-        name.isNotEmpty && !name.contains('%') && !name.contains(':');
-    return looksLikeAFileName
-        ? 'Saved as $name'
-        : 'Saved to your device.';
-  }
-  return 'Saved to:\n$savedPath';
-}
 
 /// Best-effort last-modified time for a selected file. Returns null rather
 /// than throwing if the file was moved/deleted after being picked.
@@ -94,6 +64,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.initState();
     controller.addListener(_onChanged);
     unawaited(_checkForUpdate());
+    unawaited(listenForReceivedBackups(_receive));
   }
 
   Future<void> _checkForUpdate() async {
@@ -101,13 +72,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (mounted && version != null) setState(() => _updateVersion = version);
   }
 
+  /// Shows the file list, where backups shared from another app arrive, even
+  /// if Settings or Explore was open.
+  void _receive(List<String> paths) {
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    unawaited(controller.receive(paths));
+  }
+
   void _onChanged() {
-    final rejection = controller.dropRejectionMessage;
-    if (rejection != null) {
-      controller.clearDropRejection();
+    if (!mounted) return;
+    final notices = controller.takeNotices();
+    if (notices.isNotEmpty) {
+      final text = notices.map((notice) => notice(context.l10n)).join(' ');
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(rejection)));
+        ..showSnackBar(SnackBar(content: Text(text)));
     }
     // Only once a good merge has been saved: asking earlier would cover the
     // save button, and a merge that failed its integrity check can't be
@@ -116,7 +96,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (controller.savedPath != null) {
       unawaited(widget.requestReview());
     }
-    if (mounted) setState(() {});
+    setState(() {});
   }
 
   @override
@@ -129,6 +109,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
     return PopScope(
       // Dashboard is always the root/home route, so a system Back press
       // here would otherwise exit the app outright - fine from Idle, but
@@ -156,7 +137,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: IconButton.filledTonal(
-                tooltip: 'Explore Notes',
+                tooltip: l10n.exploreTitle,
                 icon: const Icon(Icons.search),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -166,7 +147,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
             IconButton(
-              tooltip: 'Settings',
+              tooltip: l10n.settings,
               icon: const Icon(Icons.settings_outlined),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -202,7 +183,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         MergePhase.processing =>
                           _ProcessingView(controller: controller),
                         MergePhase.success =>
-                          _SuccessView(controller: controller),
+                          ResultView(controller: controller),
                         MergePhase.failure =>
                           _FailureView(controller: controller),
                       },
@@ -225,7 +206,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               Border.all(color: scheme.primary, width: 2),
                         ),
                         child: Text(
-                          'Drop .jwlibrary backups anywhere',
+                          l10n.dropHere,
                           style: Theme.of(context)
                               .textTheme
                               .titleMedium
@@ -295,6 +276,7 @@ class _IdleView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
     final newestPath = _newestPath();
     final isMobile = Platform.isAndroid || Platform.isIOS;
     final hasFiles = controller.selectedFiles.isNotEmpty;
@@ -319,7 +301,8 @@ class _IdleView extends StatelessWidget {
                         .headlineMedium
                         ?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 4),
-                Text('Combine your backups into one.',
+                Text(l10n.tagline,
+                    textAlign: TextAlign.center,
                     style: Theme.of(context)
                         .textTheme
                         .bodyLarge
@@ -333,7 +316,8 @@ class _IdleView extends StatelessWidget {
                     button: true,
                     child: InkWell(
                       borderRadius: BorderRadius.circular(20),
-                      onTap: controller.addFiles,
+                      onTap: () =>
+                          controller.addFiles(title: l10n.dialogPickMany),
                       child: Container(
                         width: double.infinity,
                         padding: EdgeInsets.symmetric(
@@ -354,7 +338,7 @@ class _IdleView extends StatelessWidget {
                                       size: 28, color: scheme.primary),
                                   const SizedBox(width: 12),
                                   Flexible(
-                                    child: Text('Add more backup files',
+                                    child: Text(l10n.addMoreFiles,
                                         style: Theme.of(context)
                                             .textTheme
                                             .titleMedium
@@ -370,8 +354,8 @@ class _IdleView extends StatelessWidget {
                                   const SizedBox(height: 12),
                                   Text(
                                       isMobile
-                                          ? 'Tap to add your backup files'
-                                          : 'Click to add your backup files',
+                                          ? l10n.tapToAdd
+                                          : l10n.clickToAdd,
                                       textAlign: TextAlign.center,
                                       style: Theme.of(context)
                                           .textTheme
@@ -379,7 +363,7 @@ class _IdleView extends StatelessWidget {
                                           ?.copyWith(
                                               fontWeight: FontWeight.w600)),
                                   const SizedBox(height: 4),
-                                  Text('.jwlibrary files',
+                                  Text(l10n.jwlibraryFiles,
                                       style: Theme.of(context)
                                           .textTheme
                                           .bodyMedium
@@ -400,7 +384,7 @@ class _IdleView extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 24),
                     child: Text(
-                      'Add two or more backups to get started.',
+                      l10n.addTwoToStart,
                       textAlign: TextAlign.center,
                       style: Theme.of(context)
                           .textTheme
@@ -417,7 +401,9 @@ class _IdleView extends StatelessWidget {
                     itemBuilder: (context, index) {
                       final path = controller.selectedFiles[index];
                       final details = [
-                        if (_dateOf(path) case final date?) _friendlyDate(date),
+                        if (_dateOf(path) case final date?)
+                          MaterialLocalizations.of(context)
+                              .formatShortDate(date),
                         ?controller.detailsOf(path).deviceName,
                       ].join(' \u00b7 ');
                       final isNewest = path == newestPath;
@@ -429,14 +415,14 @@ class _IdleView extends StatelessWidget {
                         child: ListTile(
                           leading:
                               Icon(Icons.inventory_2, color: scheme.primary),
-                          title: Row(
+                          title: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
                             children: [
-                              Flexible(
-                                child: Text(p.basename(path),
-                                    overflow: TextOverflow.ellipsis),
-                              ),
-                              if (isNewest) ...[
-                                const SizedBox(width: 8),
+                              Text(p.basename(path),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis),
+                              if (isNewest)
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 8, vertical: 2),
@@ -444,13 +430,12 @@ class _IdleView extends StatelessWidget {
                                     color: scheme.primary,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
-                                  child: Text('Newest',
+                                  child: Text(l10n.newest,
                                       style: TextStyle(
                                           color: scheme.onPrimary,
-                                          fontSize: 11,
+                                          fontSize: 12,
                                           fontWeight: FontWeight.w600)),
                                 ),
-                              ],
                             ],
                           ),
                           subtitle: Column(
@@ -471,7 +456,7 @@ class _IdleView extends StatelessWidget {
                             ],
                           ),
                           trailing: IconButton(
-                            tooltip: 'Remove',
+                            tooltip: l10n.remove,
                             icon: const Icon(Icons.close),
                             onPressed: () => controller.removeFile(path),
                           ),
@@ -484,24 +469,13 @@ class _IdleView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        // Big merge action.
-        SizedBox(
-          width: double.infinity,
-          height: 64,
-          child: FilledButton.icon(
-            onPressed: controller.canMerge ? controller.startMerge : null,
-            icon: const Icon(Icons.merge_type, size: 28),
-            label: Text(
-              controller.selectedFiles.length < 2
-                  ? 'Merge Backups (add ${2 - controller.selectedFiles.length} more)'
-                  : 'Merge ${controller.selectedFiles.length} Backups',
-              style: const TextStyle(fontSize: 20),
-            ),
-            style: FilledButton.styleFrom(
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16)),
-            ),
-          ),
+        BigButton(
+          icon: Icons.merge_type,
+          label: switch (controller.selectedFiles.length) {
+            < 2 && final count => l10n.mergeAddMore(2 - count),
+            final count => l10n.mergeBackups(count),
+          },
+          onPressed: controller.canMerge ? controller.startMerge : null,
         ),
         const SizedBox(height: 8),
       ],
@@ -510,7 +484,7 @@ class _IdleView extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Processing
+// Processing and failure
 // ---------------------------------------------------------------------------
 
 class _ProcessingView extends StatelessWidget {
@@ -520,319 +494,61 @@ class _ProcessingView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final percent = (controller.progress * 100).round();
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        SizedBox(
-          width: 120,
-          height: 120,
-          child: Stack(
-            fit: StackFit.expand,
-            alignment: Alignment.center,
-            children: [
-              CircularProgressIndicator(
-                value: controller.progress <= 0 ? null : controller.progress,
-                strokeWidth: 8,
-              ),
-              Center(
-                child: Text('$percent%',
-                    style: Theme.of(context)
-                        .textTheme
-                        .headlineSmall
-                        ?.copyWith(fontWeight: FontWeight.w700)),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 28),
-        Text('Merging your backups...',
-            style: Theme.of(context)
-                .textTheme
-                .titleLarge
-                ?.copyWith(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        Text(controller.progressMessage,
-            style: Theme.of(context)
-                .textTheme
-                .bodyLarge
-                ?.copyWith(color: scheme.onSurfaceVariant)),
-        const SizedBox(height: 8),
-        Text('This usually takes a few seconds.',
-            style: Theme.of(context)
-                .textTheme
-                .bodyMedium
-                ?.copyWith(color: scheme.onSurfaceVariant)),
-        const SizedBox(height: 24),
-        TextButton.icon(
-          onPressed: controller.cancelMerge,
-          icon: const Icon(Icons.close),
-          label: const Text('Cancel'),
-        ),
-      ],
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Success
-// ---------------------------------------------------------------------------
-
-class _SuccessView extends StatelessWidget {
-  const _SuccessView({required this.controller});
-
-  final MergeController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final report = controller.report;
-    final integrityOk = report?.integrityOk ?? true;
-    final saved = controller.savedPath;
-    final warnings = report?.warnings ?? const <String>[];
-    final categories = report?.categorySummaries() ?? const <CategorySummary>[];
-
-    var added = 0;
-    var updated = 0;
-    for (final category in categories) {
-      added += category.added;
-      updated += category.updated;
-    }
-
+    final l10n = context.l10n;
+    final text = Theme.of(context).textTheme;
+    final quiet = TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant);
     return Center(
       child: SingleChildScrollView(
         child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 110,
-          height: 110,
-          decoration: BoxDecoration(
-            color: (integrityOk ? Colors.green : scheme.error)
-                .withValues(alpha: 0.12),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(
-              integrityOk ? Icons.check_rounded : Icons.error_rounded,
-              size: 72,
-              color: integrityOk ? Colors.green : scheme.error),
-        ),
-        const SizedBox(height: 24),
-        Text(
-            integrityOk
-                ? 'Your merged backup is ready!'
-                : 'The merged backup failed its integrity check',
-            textAlign: TextAlign.center,
-            style: Theme.of(context)
-                .textTheme
-                .headlineSmall
-                ?.copyWith(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        Text(
-          integrityOk
-              ? '$added records were added and $updated were refreshed '
-                  'from your older backups. Everything else was already '
-                  'up to date.'
-              : 'The merged file did not pass its database integrity '
-                  'check, so it cannot be saved. Your original backups '
-                  'were not changed. Please try merging again, or use '
-                  'different backup files.',
-          textAlign: TextAlign.center,
-          style: Theme.of(context)
-              .textTheme
-              .bodyLarge
-              ?.copyWith(color: scheme.onSurfaceVariant),
-        ),
-        if (categories.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              children: [
-                for (final category in categories)
+          children: [
+            SizedBox(
+              width: 120,
+              height: 120,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  CircularProgressIndicator(
+                    value: controller.progress <= 0 ? null : controller.progress,
+                    strokeWidth: 8,
+                  ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(category.label,
-                              style: Theme.of(context).textTheme.bodyMedium),
-                        ),
-                        Text(
-                          [
-                            if (category.added > 0) '${category.added} added',
-                            if (category.updated > 0)
-                              '${category.updated} updated',
-                          ].join(', '),
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodyMedium
-                              ?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                  fontWeight: FontWeight.w600),
-                        ),
-                      ],
+                    padding: const EdgeInsets.all(16),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('${(controller.progress * 100).round()}%',
+                          style: text.headlineSmall
+                              ?.copyWith(fontWeight: FontWeight.w700)),
                     ),
                   ),
-              ],
-            ),
-          ),
-        ],
-        if (warnings.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: scheme.tertiaryContainer.withValues(alpha: 0.4),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final warning in warnings)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Text('- $warning',
-                        style: Theme.of(context).textTheme.bodySmall),
-                  ),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 28),
-        if (!integrityOk)
-          const SizedBox.shrink()
-        else if (saved == null)
-          SizedBox(
-            width: double.infinity,
-            height: 64,
-            child: FilledButton.icon(
-              onPressed: controller.saveResult,
-              icon: const Icon(Icons.save_alt, size: 28),
-              label: const Text('Choose where to save it',
-                  style: TextStyle(fontSize: 20)),
-              style: FilledButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16)),
+                ],
               ),
             ),
-          )
-        else ...[
-          Icon(Icons.task_alt, color: Colors.green.shade700),
-          const SizedBox(height: 6),
-          Text(_friendlySavedLocation(saved),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium),
-          const SizedBox(height: 20),
-          NextSteps(
-            onShare: Platform.isAndroid ? controller.shareResult : null,
-            onShowInFolder:
-                Platform.isWindows ? () => showInFolder(saved) : null,
-          ),
-        ],
-        const SizedBox(height: 12),
-        TextButton(
-          onPressed: controller.reset,
-          child: const Text('Start a new merge', style: TextStyle(fontSize: 16)),
-        ),
-      ],
+            const SizedBox(height: 28),
+            Text(l10n.merging,
+                textAlign: TextAlign.center,
+                style:
+                    text.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            Text(controller.progressMessage(l10n),
+                textAlign: TextAlign.center,
+                style: text.bodyLarge?.merge(quiet)),
+            const SizedBox(height: 8),
+            Text(l10n.fewSeconds,
+                textAlign: TextAlign.center,
+                style: text.bodyMedium?.merge(quiet)),
+            const SizedBox(height: 24),
+            TextButton.icon(
+              onPressed: controller.cancelMerge,
+              icon: const Icon(Icons.close),
+              label: Text(l10n.cancel, style: const TextStyle(fontSize: 16)),
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+            ),
+          ],
         ),
       ),
     );
   }
 }
-
-/// What to do with the merged backup once it is saved.
-@visibleForTesting
-class NextSteps extends StatelessWidget {
-  const NextSteps({super.key, this.onShare, this.onShowInFolder});
-
-  /// Sends the backup to another device. Null hides the button.
-  final Future<bool> Function()? onShare;
-
-  /// Shows the saved file in its folder. Null hides the button.
-  final VoidCallback? onShowInFolder;
-
-  Future<void> _share(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
-    if (await onShare!()) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(
-          content: Text("Sharing didn't open. Your backup is still saved on "
-              'this device.')));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final buttonStyle = FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(56),
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)));
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: scheme.primaryContainer.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('What to do next',
-              style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          const NumberedSteps([
-            'Open *JW Library* on this device.',
-            'Choose *Personal Study*, then *Backup and Restore*.',
-            'Choose *Restore a Backup* and pick the file you just saved.',
-            'Send the same file to your other devices and restore it there '
-                'too. Then they all match.',
-          ]),
-          const SizedBox(height: 8),
-          Text(
-            'Restoring replaces what is in JW Library now. If you added '
-            'anything since you made your backups, make a new backup and '
-            'merge again first.',
-            style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-          if (onShare != null) ...[
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: () => _share(context),
-              icon: const Icon(Icons.share),
-              label: const Text('Send to another device',
-                  style: TextStyle(fontSize: 18)),
-              style: buttonStyle,
-            ),
-          ],
-          if (onShowInFolder != null) ...[
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: onShowInFolder,
-              icon: const Icon(Icons.folder_open),
-              label: const Text('Show the file in its folder',
-                  style: TextStyle(fontSize: 18)),
-              style: buttonStyle,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Failure
-// ---------------------------------------------------------------------------
 
 class _FailureView extends StatelessWidget {
   const _FailureView({required this.controller});
@@ -841,55 +557,38 @@ class _FailureView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Container(
-          width: 110,
-          height: 110,
-          decoration: BoxDecoration(
-            color: scheme.errorContainer.withValues(alpha: 0.5),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(Icons.error_outline, size: 64, color: scheme.error),
+    final text = Theme.of(context).textTheme;
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
+          children: [
+            Icon(Icons.error_outline, size: 72, color: scheme.error),
+            const SizedBox(height: 16),
+            Text(l10n.wentWrong,
+                textAlign: TextAlign.center,
+                style: text.headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            Text((controller.errorMessage ?? (l) => l.errorMerge)(l10n),
+                textAlign: TextAlign.center, style: text.bodyLarge),
+            const SizedBox(height: 8),
+            Text(l10n.originalsSafe,
+                textAlign: TextAlign.center,
+                style: text.bodyMedium
+                    ?.copyWith(color: scheme.onSurfaceVariant)),
+            if (controller.errorDetail case final detail?)
+              DetailsToggle([detail]),
+            const SizedBox(height: 24),
+            BigButton(
+              icon: Icons.refresh,
+              label: l10n.tryAgain,
+              onPressed: controller.retryAfterFailure,
+            ),
+          ],
         ),
-        const SizedBox(height: 24),
-        Text('Something went wrong',
-            style: Theme.of(context)
-                .textTheme
-                .headlineSmall
-                ?.copyWith(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        Text(
-          controller.errorMessage ?? 'Unknown error.',
-          textAlign: TextAlign.center,
-          style: Theme.of(context)
-              .textTheme
-              .bodyLarge
-              ?.copyWith(color: scheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 6),
-        Text('Your original backup files were not changed.',
-            style: Theme.of(context)
-                .textTheme
-                .bodyMedium
-                ?.copyWith(color: scheme.onSurfaceVariant)),
-        const SizedBox(height: 28),
-        SizedBox(
-          height: 56,
-          child: FilledButton.icon(
-            // Keeps the selected file list intact (QA: rebuilding the
-            // whole list after one bad file was frustrating) - only the
-            // failed attempt's state clears. Distinct from the success
-            // screen's "Start a new merge", which should still clear
-            // everything.
-            onPressed: controller.retryAfterFailure,
-            icon: const Icon(Icons.refresh),
-            label: const Text('Try again', style: TextStyle(fontSize: 18)),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

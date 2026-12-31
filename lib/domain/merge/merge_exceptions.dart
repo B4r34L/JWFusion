@@ -1,3 +1,14 @@
+/// Why a merge stopped, for the message people see. Anything else that goes
+/// wrong surfaces as whatever was thrown.
+library;
+
+/// A backup that can't be read: damaged, or not from JW Library.
+class BadBackupException extends FormatException {
+  BadBackupException(this.fileName, super.message);
+
+  final String fileName;
+}
+
 /// Thrown when a backup comes from a newer JW Library database schema than
 /// this build has been verified against. Merging it could silently lose data
 /// the new schema added, so the merge stops instead.
@@ -11,13 +22,9 @@ class NewerSchemaException extends FormatException {
             'supports (up to $maxSupported).');
 
   final String fileName;
+}
 
-  /// What the user sees. A new JW Library release can put many people here
-  /// at once, so it says what happened, that a fix is on its way, and what
-  /// to do meanwhile.
-  String get userMessage =>
-      '"$fileName" comes from a newer version of JW Library than this '
-      'version of JW Fusion supports. The merge was stopped so that nothing '
-      'gets lost. A JW Fusion update that supports it is coming. Keep your '
-      'backups, update JW Fusion when it is available, then merge again.';
+/// The person pressed Cancel.
+class MergeCancelledException implements Exception {
+  const MergeCancelledException();
 }

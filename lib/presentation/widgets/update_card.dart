@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../infrastructure/platform/windows_update.dart';
+import '../../l10n/l10n.dart';
 
 /// "Update available" message at the top of the main screen (Windows only).
 ///
@@ -35,15 +36,11 @@ class _UpdateCardState extends State<UpdateCard> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    final l10n = context.l10n;
     final message = switch (_opened) {
-      null => 'JW Fusion ${widget.version} is ready to download. '
-          'It is free, and your backups stay as they are.',
-      true => 'The download is opening in your web browser. When it finishes, '
-          'open the downloaded file and follow the steps.\n\n'
-          'If Windows says "Windows protected your PC", choose "More info", '
-          'then "Run anyway".',
-      false => 'Your web browser did not open. To get the update, open your '
-          'browser and go to jwfusion.org.',
+      null => l10n.updateReady(widget.version),
+      true => l10n.updateOpening,
+      false => l10n.updateNoBrowser,
     };
     return Semantics(
       container: true,
@@ -65,7 +62,7 @@ class _UpdateCardState extends State<UpdateCard> {
                     size: 28, color: scheme.onPrimaryContainer),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text('Update available',
+                  child: Text(l10n.updateAvailable,
                       style: text.titleLarge?.copyWith(
                           color: scheme.onPrimaryContainer,
                           fontWeight: FontWeight.w700)),
@@ -85,7 +82,7 @@ class _UpdateCardState extends State<UpdateCard> {
                   onPressed: _download,
                   icon: const Icon(Icons.download),
                   label: Text(
-                      _opened == null ? 'Download update' : 'Try again',
+                      _opened == null ? l10n.downloadUpdate : l10n.tryAgain,
                       style: const TextStyle(fontSize: 18)),
                   style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 52)),
@@ -95,7 +92,7 @@ class _UpdateCardState extends State<UpdateCard> {
                   style: TextButton.styleFrom(
                       foregroundColor: scheme.onPrimaryContainer,
                       minimumSize: const Size(0, 52)),
-                  child: Text(_opened == null ? 'Not now' : 'Close',
+                  child: Text(_opened == null ? l10n.notNow : l10n.close,
                       style: const TextStyle(fontSize: 18)),
                 ),
               ],

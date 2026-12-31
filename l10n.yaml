@@ -1,0 +1,6 @@
+# The app's texts. `flutter pub get` and `flutter build` turn lib/l10n/*.arb
+# into AppLocalizations. Text between * marks is shown in bold.
+arb-dir: lib/l10n
+template-arb-file: app_en.arb
+output-localization-file: app_localizations.dart
+nullable-getter: true

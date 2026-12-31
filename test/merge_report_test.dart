@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jw_fusion/domain/merge/jw_merge_engine.dart';
+import 'package:jw_fusion/domain/merge/merge_report.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
@@ -63,10 +64,10 @@ void main() {
     );
 
     expect(report.counts('BlockRange').added, 6);
-    // Highlights is the only category: the ranges must not reappear under
-    // "Other data" either.
+    expect(report.totalHighlights, 3);
+    // Highlights is the only category: the ranges have none of their own.
     final category = report.categorySummaries().single;
-    expect(category.label, 'Highlights');
+    expect(category.category, MergeCategory.highlights);
     expect(category.added, 2);
     expect(category.updated, 1);
   });
@@ -125,15 +126,15 @@ void main() {
     );
 
     expect(
-      <String, int>{
-        for (final c in report.categorySummaries()) c.label: c.added,
+      <MergeCategory, int>{
+        for (final c in report.categorySummaries()) c.category: c.added,
       },
-      <String, int>{
-        'Notes': 3,
-        'Tags': 1,
-        'Tag assignments': 3,
-        'Playlists': 1,
-        'Playlist items': 2,
+      <MergeCategory, int>{
+        MergeCategory.notes: 3,
+        MergeCategory.tags: 1,
+        MergeCategory.taggedItems: 3,
+        MergeCategory.playlists: 1,
+        MergeCategory.playlistItems: 2,
       },
     );
   });

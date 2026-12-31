@@ -11,13 +11,9 @@ class TextMatch {
 /// Word-boundary-anchored, multi-token, case-insensitive search over
 /// [NoteEntry] fields.
 ///
-/// Deliberately not naive substring matching: a plain `contains()` search
-/// for "loss" would also match inside "Colossians" (the letters happen to
-/// line up mid-word). Anchoring every token to a word boundary (`\b`) means
-/// a match only counts when the term actually starts a word - "loss"
-/// matches "lost" or "loss" itself, but not the middle of "Colossians".
-/// This is the same behaviour real search boxes use, and it's what makes
-/// the earlier plain-substring version inaccurate.
+/// Every word of the search has to start a word in the note: "loss" finds
+/// "losses" but not "Colossians". `\b` would not do, because it doesn't count
+/// accented letters, so "última" would never be found.
 ///
 /// A multi-word query ("faith trial") requires every token to match
 /// somewhere in the note (AND, not "match the exact phrase") - the more
@@ -31,8 +27,13 @@ class NoteSearch {
       .trim()
       .split(RegExp(r'\s+'))
       .where((token) => token.isNotEmpty)
-      .map((token) => RegExp(r'\b' + RegExp.escape(token), caseSensitive: false))
+      .map((token) => RegExp(r'(?<![\p{L}\p{N}_])' + _escape(token),
+          caseSensitive: false, unicode: true))
       .toList(growable: false);
+
+  /// RegExp.escape also escapes characters that Unicode patterns refuse.
+  static String _escape(String token) => token.replaceAllMapped(
+      RegExp(r'[.*+?^${}()|[\]\\/]'), (m) => '\\${m[0]}');
 
   bool get isEmpty => _patterns.isEmpty;
 
@@ -43,7 +44,7 @@ class NoteSearch {
     final haystack = <String>[
       note.title,
       note.content,
-      note.locationTitle ?? '',
+      note.reference ?? '',
       note.tags.join(' '),
     ].join('\n');
     return _patterns.every((pattern) => pattern.hasMatch(haystack));

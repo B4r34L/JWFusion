@@ -6,7 +6,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jw_fusion/domain/merge/jw_merge_engine.dart';
 import 'package:jw_fusion/domain/merge/merge_report.dart';
-import 'package:jw_fusion/domain/merge/newer_schema_exception.dart';
+import 'package:jw_fusion/domain/merge/merge_exceptions.dart';
+import 'package:jw_fusion/l10n/app_localizations_en.dart';
 import 'package:jw_fusion/presentation/state/merge_controller.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
@@ -86,7 +87,8 @@ void main() {
         ),
         throwsA(isA<NewerSchemaException>()
             .having((e) => e.message, 'message', contains('schema version 17'))
-            .having(friendlyMergeError, 'shown to the user',
+            .having((e) => mergeErrorMessage(e)(AppLocalizationsEn()),
+                'shown to the user',
                 allOf(contains('"newer.jwlibrary"'),
                     contains('update that supports it is coming')))),
       );
@@ -173,14 +175,10 @@ void main() {
           'FutureField': 'carried-value',
         });
       });
-      final (report, merged) = await merge(<File>[base, older]);
+      final (_, merged) = await merge(<File>[base, older]);
       final row = merged.row(
           "SELECT FutureField FROM Note WHERE Guid = 'old-note';");
       expect(row?['FutureField'], 'carried-value');
-      expect(
-        report.warnings.any((w) => w.contains('Note.FutureField')),
-        isTrue,
-      );
       expect(merged.integrityClean, isTrue);
       expect(merged.foreignKeysClean, isTrue);
     });

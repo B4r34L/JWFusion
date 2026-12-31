@@ -3,23 +3,33 @@ package com.b4r34l.jwfusion
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import com.google.android.play.core.review.ReviewManagerFactory
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingBytes: ByteArray? = null
     private var downloadsPickRequest: Int? = null
+    private var receivedChannel: MethodChannel? = null
+
+    /** Copies of shared backups that the Dart side hasn't taken yet. */
+    private val received = mutableListOf<String>()
+    private val copying = Executors.newSingleThreadExecutor()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -66,6 +76,18 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        receivedChannel =
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, RECEIVED_CHANNEL).apply {
+                setMethodCallHandler { call, result ->
+                    when (call.method) {
+                        "take" -> {
+                            result.success(received.toList())
+                            received.clear()
+                        }
+                        else -> result.notImplemented()
+                    }
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, REVIEW_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -88,6 +110,89 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Android repeats the last intent when it rebuilds the screen or
+        // reopens the app from the recent list. Those files came already.
+        val repeated = savedInstanceState != null ||
+            (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        // Copies from before belong to a list that is gone with its screen.
+        File(cacheDir, RECEIVED_FOLDER).deleteRecursively()
+        if (!repeated) receive(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    /**
+     * Copies the backups another app shared, because the right to read them
+     * ends with this screen, and then tells the Dart side to take them.
+     * Copying can be slow (the file may still be in the cloud), so it runs
+     * beside the screen.
+     */
+    private fun receive(intent: Intent) {
+        val uris = sharedUris(intent)
+        if (uris.isEmpty()) return
+        copying.execute {
+            val copies = uris.map { uri ->
+                try {
+                    copyReceived(uri)
+                } catch (e: Exception) {
+                    // Told apart from a backup by the Dart side, so that it
+                    // is not dropped in silence.
+                    ""
+                }
+            }
+            runOnUiThread {
+                received.addAll(copies)
+                receivedChannel?.invokeMethod("received", null)
+            }
+        }
+    }
+
+    private fun sharedUris(intent: Intent): List<Uri> {
+        val uris = when (intent.action) {
+            Intent.ACTION_SEND -> listOf(
+                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            )
+            Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(
+                intent, Intent.EXTRA_STREAM, Uri::class.java
+            ).orEmpty()
+            else -> emptyList()
+        }
+        // Only what another app hands over: a file: address could point at
+        // this app's own private files.
+        return uris.filterNotNull().filter {
+            it.scheme == ContentResolver.SCHEME_CONTENT && it.authority != "$packageName.share"
+        }
+    }
+
+    private fun copyReceived(uri: Uri): String {
+        val name = contentResolver
+            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            // The name comes from another app and becomes part of a path.
+            ?.substringAfterLast('/')?.replace(Regex("[\\\\:\\p{Cntrl}]"), "_")
+            ?.takeLast(120)
+            ?.takeUnless { it.isBlank() || it == "." || it == ".." }
+            ?: "backup.jwlibrary"
+        // A folder each: two backups often share a name.
+        val folder = File(cacheDir, "$RECEIVED_FOLDER/${UUID.randomUUID()}")
+        folder.mkdirs()
+        val copy = File(folder, name)
+        val input = contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Nothing to read.")
+        input.use { from -> copy.outputStream().use { from.copyTo(it) } }
+        return copy.path
+    }
+
+    override fun onDestroy() {
+        copying.shutdown()
+        super.onDestroy()
     }
 
     /**
@@ -197,6 +302,11 @@ class MainActivity : FlutterActivity() {
             stream.use { it.write(bytes) }
             result.success(uri.toString())
         } catch (e: Exception) {
+            // Half a backup must not be left looking like a whole one.
+            try {
+                DocumentsContract.deleteDocument(contentResolver, uri)
+            } catch (_: Exception) {
+            }
             result.error("write_failed", e.message, null)
         }
     }
@@ -208,6 +318,8 @@ class MainActivity : FlutterActivity() {
         private const val PLAY_PAGE_CHANNEL = "com.b4r34l.jwfusion/play_page"
         // Not packageName: test builds have another id, with no page on Play.
         private const val PLAY_ID = "com.b4r34l.jwfusion"
+        private const val RECEIVED_CHANNEL = "com.b4r34l.jwfusion/received_backups"
+        private const val RECEIVED_FOLDER = "received"
         private const val REVIEW_CHANNEL = "com.b4r34l.jwfusion/review"
         private const val REQUEST_CREATE_DOCUMENT = 0x4A57
     }

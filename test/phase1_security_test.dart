@@ -6,18 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jw_fusion/domain/explore/note_entry.dart';
 import 'package:jw_fusion/domain/explore/note_exporter.dart';
 import 'package:jw_fusion/domain/merge/merge_report.dart';
+import 'package:jw_fusion/l10n/app_localizations_en.dart';
+import 'package:jw_fusion/presentation/state/error_details.dart';
 import 'package:jw_fusion/presentation/state/explore_controller.dart';
 import 'package:jw_fusion/presentation/state/merge_controller.dart';
 
-NoteEntry note(String title, [String content = '']) => NoteEntry(
-      guid: 'g-$title',
-      title: title,
-      content: content,
-      locationTitle: null,
-      tags: const <String>[],
-      created: null,
-      lastModified: null,
-    );
+NoteEntry note(String title, [String content = '']) =>
+    NoteEntry(title: title, content: content);
 
 void main() {
   group('CSV formula injection (audit L1)', () {
@@ -54,24 +49,25 @@ void main() {
     });
   });
 
-  group('Explore error detail (audit L2)', () {
-    test('friendly headline plus sanitized, specific detail', () {
-      final described = describeExploreError(
-        const FormatException(
-            'No userData.db found inside /home/pedro/Downloads/x.jwlibrary'),
-        'x.jwlibrary',
-      );
-      expect(described.headline, contains('does not look like'));
-      expect(described.detail, contains('No userData.db found inside'));
-      expect(described.detail, contains('x.jwlibrary'));
-      expect(described.detail, isNot(contains('/home/pedro')));
+  group('error details (audit L2)', () {
+    test('keep the reason and lose the folders, which can hold a name', () {
+      expect(
+          errorDetails(const FormatException(
+              'No userData.db inside /home/pedro/Mis cosas ñ/x.jwlibrary')),
+          'No userData.db inside x.jwlibrary');
+      expect(
+          errorDetails(const FormatException(
+              r'Cannot open C:\Users\Pedro G\x.jwlibrary')),
+          'Cannot open x.jwlibrary');
+      expect(errorDetails(StateError('boom')), contains('boom'));
     });
 
-    test('unknown errors keep their type for debugging', () {
-      final described =
-          describeExploreError(StateError('boom'), 'x.jwlibrary');
-      expect(described.detail, contains('StateError'));
-      expect(described.detail, contains('boom'));
+    test('the headline is in plain words', () {
+      final l10n = AppLocalizationsEn();
+      expect(exploreErrorMessage(const FormatException('x'))(l10n),
+          l10n.exploreInvalid);
+      expect(exploreErrorMessage(StateError('x'))(l10n),
+          l10n.exploreUnreadable);
     });
   });
 }
