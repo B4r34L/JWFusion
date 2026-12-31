@@ -177,7 +177,7 @@ class _Changes extends StatelessWidget {
                       child: Text(_categoryName(l10n, change.category),
                           style: style)),
                   const SizedBox(width: 12),
-                  Flexible(
+                  Expanded(
                     child: Text(
                       [
                         if (change.added > 0) l10n.added(change.added),
