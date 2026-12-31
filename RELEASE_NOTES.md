@@ -4,7 +4,19 @@ Play Console release notes, kept here so there's a history outside the
 console itself. Newest first. Keep each entry under ~500 characters (Play's
 per-language limit on the release notes field).
 
-## 0.4.2+10 — Pending release (build 10)
+## 0.4.3+11 — Not released yet (build 11)
+
+• New: Spanish and Portuguese
+• New: share your backups straight to JW Fusion from other apps
+• Easier: see a backup's date and device, help finding it, and what to do after merging
+• Fixed: an answer you typed is never replaced by an empty box
+• Fixed: bookmarks are no longer doubled or left out
+• Doubled highlights are combined
+• If saving fails, you're told, and can try again
+• Explore: longer notes open in full, and large text fits
+Nothing leaves your device.
+
+## 0.4.2+10 — Production since Dec 26, 2026 (build 10)
 
 • New: see which version you have at the top of Settings. Tap it to copy.
 • Fixed: a merge could put the same item in your JW Library favorites twice

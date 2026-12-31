@@ -1,11 +1,5 @@
-/// Merge-engine fixture tests (Phase 0 safety net).
-///
-/// All backups are synthetic, generated in code by
-/// `test/support/backup_fixture.dart`. These tests pin the engine's
-/// current correct behaviour so Phase 1+ changes can be made safely.
-///
-/// The former Phase 0 `skip:` pins (audit H2/H4, BUGS.md #1/#2) were
-/// un-skipped in Phase 1 as each fix landed.
+/// Merge-engine fixture tests. All backups are synthetic, generated in code
+/// by `test/support/backup_fixture.dart`.
 library;
 
 import 'dart:io';
@@ -536,7 +530,7 @@ void main() {
     });
   });
 
-  group('tags and TagMap (BUGS.md #2)', () {
+  group('tags and TagMap', () {
     test(
         'tag dedups by (Type, Name); same tag on note and location both '
         'merge with unique positions', () async {
@@ -610,7 +604,7 @@ void main() {
     });
 
     test(
-      'original TagMap positions are preserved when free (BUGS.md #2)',
+      'original TagMap positions are preserved when free',
       () async {
         final base = await fixture('base', lastModified: _baseDate).build((db) {
           insert(db, 'Tag', <String, Object?>{
@@ -1123,10 +1117,9 @@ void main() {
     });
   });
 
-  group('Phase 1 fixes (formerly pinned bugs)', () {
+  group('fixed bugs', () {
     test(
-      'locations differing only by Specialty/Edition stay distinct '
-      '(BUGS.md #1)',
+      'locations differing only by Specialty/Edition stay distinct',
       () async {
         // Book/chapter null (publication-style location) so the
         // schema UNIQUE constraints legally allow both rows; the
@@ -1152,7 +1145,7 @@ void main() {
     );
 
     test(
-      'new location keeps its Specialty/Edition values (BUGS.md #1)',
+      'new location keeps its Specialty/Edition values',
       () async {
         final base =
             await fixture('base', lastModified: _baseDate).build((db) {});

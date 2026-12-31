@@ -49,16 +49,6 @@ class ResultView extends StatelessWidget {
             const SizedBox(height: 8),
             Text(good ? _summary(l10n, report) : l10n.damagedText,
                 textAlign: TextAlign.center, style: text.bodyLarge),
-            if (good) ...[
-              _Changes(report.categorySummaries()),
-              if (notices.isNotEmpty)
-                _Notices([
-                  for (final MapEntry(key: kind, value: count)
-                      in notices.entries)
-                    _noticeText(l10n, kind, count),
-                ]),
-            ],
-            if (report.warnings.isNotEmpty) DetailsToggle(report.warnings),
             const SizedBox(height: 20),
             if (saved != null) ...[
               Icon(Icons.task_alt, color: Colors.green.shade700),
@@ -89,6 +79,16 @@ class ResultView extends StatelessWidget {
                 onPressed: () => controller.saveResult(title: l10n.dialogSave),
               ),
             ],
+            if (good) ...[
+              if (notices.isNotEmpty)
+                _Notices([
+                  for (final MapEntry(key: kind, value: count)
+                      in notices.entries)
+                    _noticeText(l10n, kind, count),
+                ]),
+              _Changes(report.categorySummaries()),
+            ],
+            if (report.warnings.isNotEmpty) DetailsToggle(report.warnings),
             const SizedBox(height: 12),
             TextButton(
               onPressed: controller.reset,
