@@ -227,7 +227,7 @@ class MergeController extends ChangeNotifier {
     await for (final message in receivePort) {
       if (message is _MergeProgressMsg) {
         progress = message.progress;
-        progressMessage = message.message;
+        progressMessage = '${message.stage.name} ${message.fileName ?? ''}';
         notifyListeners();
       } else if (message is _MergeDoneMsg) {
         receivePort.close();
@@ -384,9 +384,10 @@ class _MergeRequest {
 }
 
 class _MergeProgressMsg {
-  const _MergeProgressMsg(this.progress, this.message);
+  const _MergeProgressMsg(this.progress, this.stage, this.fileName);
   final double progress;
-  final String message;
+  final MergeStage stage;
+  final String? fileName;
 }
 
 class _MergeDoneMsg {
@@ -415,8 +416,8 @@ class _FileProbe {
 Future<void> _mergeIsolateEntry(_MergeRequest request) async {
   try {
     final engine = JwMergeEngine(
-      onProgress: (progress, message) =>
-          request.sendPort.send(_MergeProgressMsg(progress, message)),
+      onProgress: (progress, stage, fileName) =>
+          request.sendPort.send(_MergeProgressMsg(progress, stage, fileName)),
     );
     final report = await engine.merge(
       inputPaths: request.inputPaths,

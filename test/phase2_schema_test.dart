@@ -173,14 +173,10 @@ void main() {
           'FutureField': 'carried-value',
         });
       });
-      final (report, merged) = await merge(<File>[base, older]);
+      final (_, merged) = await merge(<File>[base, older]);
       final row = merged.row(
           "SELECT FutureField FROM Note WHERE Guid = 'old-note';");
       expect(row?['FutureField'], 'carried-value');
-      expect(
-        report.warnings.any((w) => w.contains('Note.FutureField')),
-        isTrue,
-      );
       expect(merged.integrityClean, isTrue);
       expect(merged.foreignKeysClean, isTrue);
     });

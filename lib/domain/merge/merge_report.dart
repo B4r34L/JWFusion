@@ -35,6 +35,38 @@ const Map<String, List<String>> _categoryTables = <String, List<String>>{
 /// covers, so counting the ranges too would report more highlights than exist.
 const Set<String> _uncountedTables = <String>{'BlockRange'};
 
+/// What happened to people's own words and marks that they should hear about,
+/// in the order the results screen lists them. The website counts the same
+/// things under the same names.
+enum MergeNotice {
+  /// A note had different text in two backups; the later edit was kept.
+  notesDiffer,
+
+  /// A text box had different answers; the newer backup's was kept.
+  answersDiffer,
+
+  /// The same words were highlighted on two devices; one highlight was kept.
+  highlightsCombined,
+
+  /// A publication had no bookmark slot left.
+  bookmarksFull,
+
+  /// A highlight's place could not be matched.
+  highlightsSkipped,
+
+  /// A note's text was kept, but not the place it belongs to.
+  notesDetached,
+
+  /// Playlists use an old layout.
+  playlistsSkipped,
+
+  /// No backup had a photo or other file that one of them mentions.
+  mediaMissing,
+
+  /// Something the newest backup's layout has no place for.
+  dataLeftOut,
+}
+
 /// Per-table merge counters.
 class TableCounts {
   int added = 0;
@@ -68,7 +100,11 @@ class MergeReport {
   MergeReport();
 
   final Map<String, TableCounts> tables = <String, TableCounts>{};
+
+  /// Technical details in English, for "Show details" and for support.
+  /// [noticeCounts] is what people need to know.
   final List<String> warnings = <String>[];
+  final Map<MergeNotice, Set<String>> _notices = <MergeNotice, Set<String>>{};
   final List<SourceSummary> sources = <SourceSummary>[];
 
   String outputPath = '';
@@ -80,6 +116,16 @@ class MergeReport {
   /// playlists in the tag tables, so [tables] counts them as tags.
   int playlistsAdded = 0;
   int playlistEntriesAdded = 0;
+
+  /// [record] names the note, highlight, ..., so that one that differs in
+  /// three backups counts once.
+  void notice(MergeNotice kind, String record) =>
+      (_notices[kind] ??= <String>{}).add(record);
+
+  Map<MergeNotice, int> get noticeCounts => <MergeNotice, int>{
+        for (final kind in MergeNotice.values)
+          if (_notices[kind] case final records?) kind: records.length,
+      };
 
   TableCounts counts(String table) =>
       tables.putIfAbsent(table, TableCounts.new);
@@ -139,6 +185,8 @@ class MergeReport {
     for (final name in names) {
       buffer.writeln('  ${name.padRight(28)} ${tables[name]}');
     }
+    noticeCounts.forEach(
+        (kind, count) => buffer.writeln('Notice: ${kind.name} $count'));
     if (warnings.isEmpty) {
       buffer.writeln('Warnings: none');
     } else {

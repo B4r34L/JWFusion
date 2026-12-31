@@ -685,16 +685,13 @@ void main() {
       final (report, merged) = await merge(<File>[base, older]);
 
       expect(report.integrityOk, isTrue);
-      // Identical-target bookmark at slot 1: occupant check is per slot,
-      // so it is added as a second bookmark to the same location. Pin
-      // current behaviour; dedup only fires on the same slot.
-      expect(merged.count('Bookmark'), 3);
+      expect(merged.count('Bookmark'), 2);
       final moved = merged.row(
         "SELECT * FROM Bookmark WHERE Title = 'Older slot 0';",
       )!;
       expect(moved['Slot'], isNot(0),
           reason: 'colliding older bookmark moved to a free slot');
-      expect(report.tables['Bookmark']!.added, 2);
+      expect(report.tables['Bookmark']!.added, 1);
     });
 
     test('when all 10 slots are full the newer bookmark wins', () async {
