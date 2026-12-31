@@ -20,7 +20,14 @@ class WorkFolder {
   RandomAccessFile? _lock;
 
   /// The folder. The first call makes it, and deletes old leftovers.
-  Future<Directory> open() => _mine ??= _open();
+  Future<Directory> open() async {
+    try {
+      return await (_mine ??= _open());
+    } on Object {
+      _mine = null; // a full disk, for example: the next merge tries again
+      rethrow;
+    }
+  }
 
   Future<Directory> _open() async {
     final all = Directory(p.join(_temp.path, 'jw_fusion'));
